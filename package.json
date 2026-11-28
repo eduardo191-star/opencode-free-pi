@@ -49,17 +49,29 @@
   "engines": {
     "node": ">=20"
   },
+  "peerDependencies": {
+    "@opencode/plugin": ">=2.3.2",
+    "@opencode/schema": ">=2.3.2"
+  },
+  "peerDependenciesMeta": {
+    "@opencode/plugin": {
+      "optional": true
+    },
+    "@opencode/schema": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@opencode/client": "^2.3.2",
+    "@opencode/plugin": "^2.3.2",
+    "@opencode/schema": "^2.3.2",
     "@types/node": "^24.0.0",
     "typescript": "^5.9.0"
   },
   "publishConfig": {
     "access": "public"
   },
-  "dependencies": {
-    "@opencode/plugin": "^2.3.2",
-    "@opencode/schema": "^2.3.2",
+  "optionalDependencies": {
     "@silvia-odwyer/photon-node": "^0.3.4"
   }
 }
