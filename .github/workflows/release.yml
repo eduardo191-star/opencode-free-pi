@@ -48,13 +48,58 @@ jobs:
 
           NAME=$(node -p "require('./package.json').name")
           CURRENT=$(node -p "require('./package.json').version")
-          if npm view "$NAME@$CURRENT" version >/dev/null 2>&1; then
-            npm version patch --no-git-tag-version
+
+          # Bump past every version that already exists, not just `$CURRENT`.
+          # A failed run can publish a version under `next` and die before the
+          # `chore(release)` commit, leaving package.json behind it. Comparing
+          # only against `$CURRENT` then republished that same version and npm
+          # rejected it with `E403: cannot publish over the previously
+          # published versions`.
+          HIGHEST=$(npm view "$NAME" versions --json | node -e "
+            let raw = '';
+            process.stdin.on('data', (c) => (raw += c));
+            process.stdin.on('end', () => {
+              let list = [];
+              try { list = JSON.parse(raw); } catch {}
+              if (!Array.isArray(list)) list = [list];
+              const parse = (v) => v.split('-')[0].split('.').map(Number);
+              const cmp = (a, b) => {
+                const [x, y] = [parse(a), parse(b)];
+                for (let i = 0; i < 3; i += 1) {
+                  if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+                }
+                return a.localeCompare(b);
+              };
+              list.sort(cmp);
+              console.log(list.at(-1) ?? '0.0.0');
+            });
+          ")
+          TARGET=$(node -e "
+            const cmp = (a, b) => {
+              const p = (v) => v.split('-')[0].split('.').map(Number);
+              const [x, y] = [p(a), p(b)];
+              for (let i = 0; i < 3; i += 1) {
+                if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+              }
+              return 0;
+            };
+            const highest = process.argv[1];
+            const current = process.argv[2];
+            const base = cmp(highest, current) > 0 ? highest : current;
+            const [major, minor, patch] = base.split('-')[0].split('.').map(Number);
+            console.log(major + '.' + minor + '.' + (patch + 1));
+          " "$HIGHEST" "$CURRENT")
+          if [ "$TARGET" != "$CURRENT" ]; then
+            npm version "$TARGET" --no-git-tag-version
           fi
 
           VERSION=$(node -p "require('./package.json').version")
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "::error::$NAME@$VERSION already exists on npm; refusing to republish"
+            exit 1
+          fi
           TARBALL=$(npm pack --silent | tail -n1)
-          echo "Publishing $NAME@$VERSION"
+          echo "Publishing $NAME@$VERSION (highest published was $HIGHEST)"
 
           # Publish without moving `latest` yet. A plain `npm publish` promotes
           # `latest` immediately, but the tarball can take minutes to replicate
