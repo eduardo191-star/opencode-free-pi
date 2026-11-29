@@ -78,11 +78,9 @@ export function traceRequestBody(
     const last = messages.at(-1);
     const lastRealUser = [...messages]
       .reverse()
-      .find(
-        (message) =>
-          message.role === "user" &&
-          !textOf(message.content).startsWith("# free-pi turn check"),
-      ) as Record<string, unknown> | undefined;
+      .find((message) => message.role === "user") as
+      | Record<string, unknown>
+      | undefined;
     deps.log.info("free-pi trace request", {
       sessionID,
       model: parsed.model,
