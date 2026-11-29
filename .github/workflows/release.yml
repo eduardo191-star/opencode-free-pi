@@ -55,7 +55,34 @@ jobs:
           VERSION=$(node -p "require('./package.json').version")
           TARBALL=$(npm pack --silent | tail -n1)
           echo "Publishing $NAME@$VERSION"
-          npm publish "$TARBALL" --access public
+
+          # Publish without moving `latest` yet. A plain `npm publish` promotes
+          # `latest` immediately, but the tarball can take minutes to replicate
+          # to the CDN. Update clients that resolve `@latest` then hit
+          # `404 Not Found - .../<name>-<version>.tgz` and fail to install. The
+          # tag is moved below only once the tarball actually resolves.
+          npm publish "$TARBALL" --access public --tag next
+
+          ENCODED=$(node -p "'$NAME'.split('/').join('%2F')")
+          URL="https://registry.npmjs.org/$ENCODED/-/$(node -p "'$NAME'.split('/').pop()")-$VERSION.tgz"
+          echo "Waiting for $URL"
+          READY=0
+          for attempt in $(seq 1 40); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" -L "$URL" || true)
+            if [ "$CODE" = "200" ]; then
+              echo "tarball available after $attempt check(s)"
+              READY=1
+              break
+            fi
+            sleep 5
+          done
+          if [ "$READY" != "1" ]; then
+            echo "::error::tarball for $VERSION never resolved; leaving 'latest' untouched"
+            exit 1
+          fi
+
+          # The blob exists now, so `latest` can point at it safely.
+          npm dist-tag add "$NAME@$VERSION" latest
 
           git add package.json package-lock.json dist
           if ! git diff --cached --quiet; then
