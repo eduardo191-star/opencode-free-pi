@@ -19,8 +19,8 @@ export const MAX_OUTPUT_TOKENS = 32_768;
 /**
  * Share of the advertised window a primary request may occupy before stale
  * tool results are collapsed. Long free-pi sessions reach 100k-170k prompts
- * and the free models then lose the middle of the conversation and stop
- * following the working rules, even though the gateway still accepts them.
+ * and the free models then lose the middle of the conversation even though the
+ * gateway still accepts them.
  */
 export const CONTEXT_DIET_SHARE = 0.4;
 /** Below this window the diet is pointless: the request is small anyway. */

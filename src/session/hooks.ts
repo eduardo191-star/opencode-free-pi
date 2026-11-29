@@ -142,10 +142,10 @@ function fitCompactionMessages(
 /**
  * Collapses stale tool payloads before a request goes out. Long free-pi
  * sessions reach 100k-170k token prompts, and at that size the free models
- * lose the middle of the conversation and stop following the working rules
- * even though the gateway accepts the request. User wording, assistant text
- * and the newest messages are never touched; only old `read`/`grep`/`shell`
- * results are shortened, with a note that says they were pruned.
+ * lose the middle of the conversation even though the gateway accepts the
+ * request. User wording, assistant text and the newest messages are never
+ * touched; only old `read`/`grep`/`shell` results are shortened, with a note
+ * that says they were pruned.
  */
 function applyContextDiet(deps: Deps, event: any): void {
   const providerID = event.model?.providerID;

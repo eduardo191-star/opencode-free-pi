@@ -22,7 +22,26 @@ export function rememberFreePiSession(deps: Deps, sessionID: string): void {
   const sessions = deps.state.freePiSessions;
   sessions.delete(sessionID);
   sessions.add(sessionID);
-  trimSet(sessions, SESSION_TRACK_LIMIT);
+  // Evicting from the bounded set must still release the server slot: free-pi
+  // allows four concurrent sessions per account, and a dropped session that
+  // never reaches `forgetFreePiSession` would hold its slot until the gateway
+  // times it out.
+  while (sessions.size > SESSION_TRACK_LIMIT) {
+    const oldest = sessions.values().next().value;
+    if (oldest === undefined || oldest === sessionID) break;
+    sessions.delete(oldest);
+    cancelFinalizeTimer(deps, oldest);
+    const wireID = wireSessionID(deps, oldest);
+    const released = deps.state.finalizedSessions.has(oldest);
+    deps.state.finalizedSessions.delete(oldest);
+    deps.state.activeExecutions.delete(oldest);
+    deps.state.sessionActivity.delete(oldest);
+    deps.state.trackedModels.delete(oldest);
+    forgetWireSessionID(deps, oldest);
+    if (!released) {
+      void closeFreePiSession(deps, wireID).catch(() => undefined);
+    }
+  }
   touchSessionActivity(deps, sessionID);
 }
 

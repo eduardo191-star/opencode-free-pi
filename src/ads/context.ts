@@ -154,8 +154,6 @@ export function latestUserText(messages: readonly AdMessage[]): string {
     const message = messages[index];
     if (roleOf(message) !== "user") continue;
     const text = messageText(message);
-    // The plugin appends this after the ad turn is resolved; ignore it if the
-    // event is reused so the next ad never describes the reminder itself.
     if (isRealUserTurn(text)) return text;
   }
   return "";
@@ -171,9 +169,8 @@ function messageText(message: AdMessage): string {
  * A user-role message that is not the user's own turn.
  *
  * OpenCode lowers a finished subagent into a `user` message that starts with
- * `<subagent sessionID=… state=…>`, and the plugin's own per-turn reminder is
- * also a `user` message. Treating either as a new turn rotated the ad in the
- * middle of one user request and sent its internal ids as the ad context.
+ * `<subagent sessionID=… state=…>`. Treating it as a new turn rotated the ad in
+ * the middle of one user request and sent its internal ids as the ad context.
  */
 function isRealUserTurn(text: string): boolean {
   return (
