@@ -30,6 +30,9 @@ const SLOW_LANE_NOTICE =
 const number = (value: number) => value.toLocaleString("en-US");
 
 function formatRefillEt(date: Date): string {
+  // A malformed `refill_at` from the gateway would make Intl throw
+  // `RangeError: Invalid time value` and fail the whole usage tool.
+  if (Number.isNaN(date.getTime())) return "the next reset";
   const formatted = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York",
     hour: "numeric",

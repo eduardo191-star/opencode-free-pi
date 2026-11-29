@@ -285,8 +285,6 @@ async function applyGeneration(
     // id for the next request avoids that round trip without changing what the
     // model receives (the whole compacted history goes out every time).
     markWireSessionDirty(deps, event.sessionID);
-  } else if (kind === "primary") {
-    applyContextDiet(deps, event);
   } else {
     applyContextDiet(deps, event);
   }

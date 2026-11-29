@@ -190,9 +190,6 @@ async function applyGeneration(deps, event, kind) {
         // model receives (the whole compacted history goes out every time).
         markWireSessionDirty(deps, event.sessionID);
     }
-    else if (kind === "primary") {
-        applyContextDiet(deps, event);
-    }
     else {
         applyContextDiet(deps, event);
     }

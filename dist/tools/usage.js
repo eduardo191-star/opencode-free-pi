@@ -14,6 +14,10 @@ const NO_ARGUMENTS = "free_pi_usage takes no arguments.";
 const SLOW_LANE_NOTICE = "You're out of free credits for today. You can keep working on our spare capacity while it lasts, or buy credits to keep going at full speed.";
 const number = (value) => value.toLocaleString("en-US");
 function formatRefillEt(date) {
+    // A malformed `refill_at` from the gateway would make Intl throw
+    // `RangeError: Invalid time value` and fail the whole usage tool.
+    if (Number.isNaN(date.getTime()))
+        return "the next reset";
     const formatted = new Intl.DateTimeFormat("en-US", {
         timeZone: "America/New_York",
         hour: "numeric",
