@@ -1,5 +1,5 @@
 /** Builds and redacts the ad context sent with a user turn. */
-import { AD_CONTEXT_MAX_CHARS, TURN_REMINDER_MARKER } from "../constants.js";
+import { AD_CONTEXT_MAX_CHARS } from "../constants.js";
 import { cleanText } from "../utils/text.js";
 /** Start of the synthetic user message OpenCode creates for a finished subagent. */
 const SUBAGENT_RESULT_PREFIX = "<subagent ";
@@ -144,7 +144,6 @@ function messageText(message) {
  */
 function isRealUserTurn(text) {
     return (text.length > 0 &&
-        !text.startsWith(TURN_REMINDER_MARKER) &&
         !SYNTHETIC_USER_PREFIXES.some((prefix) => text.startsWith(prefix)));
 }
 /** Number of real user turns; synthetic messages do not start a new one. */

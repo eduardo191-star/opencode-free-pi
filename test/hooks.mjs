@@ -13,15 +13,9 @@ const { registerSessionHooks } = await import("../dist/session/hooks.js");
 const { isFreePiSession } = await import("../dist/session/tools.js");
 const { createRuntimeState } = await import("../dist/state.js");
 const { recordUsage } = await import("../dist/session/usage.js");
-const {
-  MAX_OUTPUT_TOKENS,
-  MAX_OUTPUT_TOKENS_CEILING,
-  FREE_PI_GUIDANCE_MARKER,
-  FREE_PI_COMPACTION_MARKER,
-  RECENT_WINDOW_MARKER,
-  RECENT_WINDOW_CARRY_MARKER,
-  TURN_REMINDER_MARKER,
-} = await import("../dist/constants.js");
+const { MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS_CEILING } = await import(
+  "../dist/constants.js"
+);
 
 const calls = [];
 const realFetch = globalThis.fetch;
@@ -161,70 +155,17 @@ try {
     options: { maxTokens: 1_000_000 },
   });
   assert.equal(contextEvent.options.maxTokens, MAX_OUTPUT_TOKENS_CEILING);
-  assert.ok(
-    contextEvent.system.some(
-      (part) =>
-        typeof part.text === "string" &&
-        part.text.startsWith(FREE_PI_GUIDANCE_MARKER),
-    ),
-    "free-pi working rules are appended",
-  );
-  // The turn check rides at the end of the request, where the free models read
-  // it, and it is not part of the user's own messages.
-  const reminderParts = contextEvent.messages.flatMap((message) =>
-    (message.content ?? []).filter(
-      (part) =>
-        typeof part.text === "string" &&
-        part.text.startsWith(TURN_REMINDER_MARKER),
-    ),
-  );
-  assert.equal(reminderParts.length, 1, "one turn reminder is appended");
+  // No prompt or system text is injected into a primary request: the messages
+  // and system blocks the caller passed are all the model receives.
+  assert.deepEqual(contextEvent.system, [
+    { type: "text", text: "base instructions" },
+  ]);
   assert.equal(
-    contextEvent.messages.at(-1)?.role,
-    "user",
-    "the turn reminder is the last message",
-  );
-  // Reusing an event that already carries it must not stack another copy.
-  await invoke("context", "free-pi", {
-    sessionID: "ses_parent",
-    agent: "build",
-    kind: "primary",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    system: [],
-    messages: contextEvent.messages,
-    options: {},
-  });
-  assert.equal(
-    contextEvent.messages.filter((message) =>
-      (message.content ?? []).some(
-        (part) =>
-          typeof part.text === "string" &&
-          part.text.startsWith(TURN_REMINDER_MARKER),
-      ),
-    ).length,
+    contextEvent.messages.length,
     1,
-    "the turn reminder is not duplicated",
+    "no synthetic user message is appended",
   );
-  // Reusing the same request must not stack duplicate guidance blocks.
-  const reusedSystem = [...contextEvent.system];
-  await invoke("context", "free-pi", {
-    sessionID: "ses_parent",
-    agent: "build",
-    kind: "primary",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    system: reusedSystem,
-    messages: [userMessage],
-    options: {},
-  });
-  assert.equal(
-    reusedSystem.filter(
-      (part) =>
-        typeof part.text === "string" &&
-        part.text.startsWith(FREE_PI_GUIDANCE_MARKER),
-    ).length,
-    1,
-    "guidance is not duplicated",
-  );
+  assert.equal(contextEvent.messages[0], userMessage);
 
   // Outgoing model request: auth, session, client version and turn headers.
   const primary = await invoke("model.request", "free-pi", {
@@ -757,8 +698,8 @@ try {
     modelID: "gemma",
   });
 
-  // A compaction marks the next request with the number of folded messages and
-  // asks the summarizer to keep the facts a later turn needs.
+  // A compaction marks the next request with the number of folded messages.
+  // No guidance block is added: the summarizer gets only what OpenCode sent.
   const compactEvent = await invoke("compaction", "free-pi", {
     sessionID: "ses_parent",
     agent: "build",
@@ -768,23 +709,11 @@ try {
     messages: [userMessage, userMessage, userMessage],
     options: {},
   });
-  assert.ok(
-    compactEvent.system.some(
-      (part) =>
-        typeof part.text === "string" &&
-        part.text.startsWith(FREE_PI_COMPACTION_MARKER),
-    ),
-    "compaction guidance is appended",
-  );
-  assert.ok(
-    !compactEvent.messages.some((message) =>
-      (message.content ?? []).some(
-        (part) =>
-          typeof part.text === "string" &&
-          part.text.startsWith(TURN_REMINDER_MARKER),
-      ),
-    ),
-    "compaction requests do not carry the primary turn reminder",
+  assert.deepEqual(compactEvent.system, [], "no system block is injected");
+  assert.equal(
+    compactEvent.messages.length,
+    3,
+    "no message is appended to a compaction request",
   );
   assert.equal(
     deps.state.dirtySessions.has("ses_parent"),
@@ -822,55 +751,6 @@ try {
     adsBeforeCompaction,
     "a compaction request does not fetch or record a new ad impression",
   );
-
-  // The newest-turns quote is appended to the compaction request without
-  // mutating the array OpenCode owns and reuses across hooks.
-  {
-    const history = [
-      {
-        id: "u_window",
-        type: "user",
-        role: "user",
-        text: "recent request that must be quoted",
-        content: [{ type: "text", text: "recent request that must be quoted" }],
-      },
-      {
-        id: "a_window",
-        type: "assistant",
-        role: "assistant",
-        content: [{ type: "text", text: "recent answer that must be quoted" }],
-      },
-    ];
-    deps.readContext = async () => history;
-    const ownedMessages = [
-      { role: "user", content: [{ type: "text", text: "fold me" }] },
-    ];
-    const windowEvent = await invoke("compaction", "free-pi", {
-      sessionID: "ses_window",
-      agent: "build",
-      kind: "compaction",
-      model: { providerID: "free-pi", id: "hy4-flash" },
-      system: [],
-      messages: ownedMessages,
-      options: {},
-    });
-    assert.ok(
-      windowEvent.messages.some((message) =>
-        (message.content ?? []).some(
-          (part) =>
-            typeof part.text === "string" &&
-            part.text.startsWith(RECENT_WINDOW_MARKER),
-        ),
-      ),
-      "the newest turns are quoted into the compaction request",
-    );
-    assert.equal(
-      ownedMessages.length,
-      1,
-      "the quote does not mutate the caller's message array",
-    );
-    deps.readContext = async () => [];
-  }
 
   // Retry follows pi's 3 attempts, 2s base and 60s cap.
   const retry = await invoke("retry", "free-pi", {
@@ -1339,191 +1219,6 @@ try {
     );
   }
 
-  // The compaction request quotes the newest turns from the native session:
-  // OpenCode keeps only the last exchange beside the summary, so those turns
-  // would otherwise vanish right after a compaction.
-  {
-    const previousRead = deps.readContext;
-    const reads = [];
-    deps.readContext = async (sessionID) => {
-      reads.push(sessionID);
-      return [
-        {
-          id: "m_recent_user",
-          type: "user",
-          role: "user",
-          content: [{ type: "text", text: "arregla la compactación" }],
-        },
-        {
-          id: "m_recent_assistant",
-          type: "assistant",
-          role: "assistant",
-          content: [
-            {
-              type: "text",
-              text: "OpenCode conserva solo el último intercambio",
-            },
-          ],
-        },
-      ];
-    };
-    try {
-      const windowEvent = {
-        sessionID: "ses_window",
-        agent: "build",
-        kind: "compaction",
-        model: { providerID: "free-pi", id: "hy4-flash" },
-        system: [],
-        messages: [
-          {
-            id: "m_flat",
-            role: "user",
-            content: [{ type: "text", text: "flattened transcript" }],
-          },
-        ],
-        options: {},
-      };
-      await invoke("compaction", "free-pi", windowEvent);
-      assert.deepEqual(reads, ["ses_window"]);
-      const blocks = windowEvent.system.filter(
-        (part) =>
-          typeof part.text === "string" &&
-          part.text.startsWith(RECENT_WINDOW_MARKER),
-      );
-      assert.equal(blocks.length, 1, "the recent window is added once");
-      assert.match(blocks[0].text, /arregla la compactación/);
-      assert.match(blocks[0].text, /## Recent window/);
-      assert.equal(
-        windowEvent.system.some((part) =>
-          part.text.startsWith(FREE_PI_COMPACTION_MARKER),
-        ),
-        true,
-        "the summary rules are still present",
-      );
-      // Free models ignore a block buried in the system prompt, so the window
-      // also closes the conversation.
-      const closing = windowEvent.messages.at(-1);
-      assert.equal(closing.role, "user");
-      assert.match(closing.content[0].text, /^# free-pi recent window/);
-      assert.match(closing.content[0].text, /arregla la compactación/);
-
-      // The same event reused by OpenCode must not duplicate the block.
-      await invoke("compaction", "free-pi", windowEvent);
-      assert.equal(
-        windowEvent.system.filter((part) =>
-          part.text.startsWith(RECENT_WINDOW_MARKER),
-        ).length,
-        1,
-      );
-
-      // The first request after the compaction carries that window once, so the
-      // newest work is visible even if the summary compressed it.
-      const nextTurn = () => ({
-        sessionID: "ses_window",
-        agent: "build",
-        kind: "primary",
-        model: { providerID: "free-pi", id: "hy4-flash" },
-        system: [],
-        messages: [
-          {
-            id: `m_next_${Math.random().toString(36).slice(2, 7)}`,
-            role: "user",
-            content: [{ type: "text", text: "continúa" }],
-          },
-        ],
-        options: {},
-      });
-      const first = nextTurn();
-      await invoke("context", "free-pi", first);
-      const carried = first.system.filter(
-        (part) =>
-          typeof part.text === "string" &&
-          part.text.startsWith(RECENT_WINDOW_CARRY_MARKER),
-      );
-      assert.equal(carried.length, 1, "the window is carried once");
-      assert.match(carried[0].text, /arregla la compactación/);
-
-      const second = nextTurn();
-      await invoke("context", "free-pi", second);
-      assert.equal(
-        second.system.filter((part) =>
-          part.text.startsWith(RECENT_WINDOW_CARRY_MARKER),
-        ).length,
-        0,
-        "the window is not carried twice",
-      );
-
-      // OpenCode can hand the same event to the compaction hook and then to the
-      // primary one. The summary rules must not survive: the model would read
-      // them as an order to answer with "## Objective / ## Work State" and burn
-      // the turn writing a checkpoint instead of doing the work.
-      deps.readContext = async () => [];
-      const reuseEvent = {
-        sessionID: "ses_reuse",
-        agent: "build",
-        kind: "compaction",
-        model: { providerID: "free-pi", id: "hy4-flash" },
-        system: [{ type: "text", text: "OpenCode system prompt" }],
-        messages: [
-          {
-            id: "m_reuse",
-            role: "user",
-            content: [{ type: "text", text: "sigue con el tema oscuro" }],
-          },
-        ],
-        options: {},
-      };
-      const originalSystem = reuseEvent.system;
-      await invoke("compaction", "free-pi", reuseEvent);
-      assert.notEqual(
-        reuseEvent.system,
-        originalSystem,
-        "the system array is replaced instead of mutated in place",
-      );
-      assert.equal(
-        reuseEvent.system.some((part) =>
-          part.text.startsWith(FREE_PI_COMPACTION_MARKER),
-        ),
-        true,
-      );
-      reuseEvent.kind = "primary";
-      await invoke("context", "free-pi", reuseEvent);
-      assert.equal(
-        reuseEvent.system.some((part) =>
-          part.text.startsWith(FREE_PI_COMPACTION_MARKER),
-        ),
-        false,
-        "the compaction rules are stripped from the primary turn",
-      );
-      assert.equal(
-        reuseEvent.system.some((part) =>
-          part.text.startsWith("# free-pi working rules"),
-        ),
-        true,
-        "the working rules are present",
-      );
-
-      // A window older than an hour is dropped: the summary is the history by
-      // then, and a stale quote would only spend tokens.
-      deps.state.recentWindows.set("ses_stale", {
-        at: Date.now() - 2 * 60 * 60_000,
-        text: "[user]\nviejo",
-      });
-      const stale = nextTurn();
-      stale.sessionID = "ses_stale";
-      await invoke("context", "free-pi", stale);
-      assert.equal(
-        stale.system.some((part) =>
-          part.text.startsWith(RECENT_WINDOW_CARRY_MARKER),
-        ),
-        false,
-      );
-      assert.equal(deps.state.recentWindows.has("ses_stale"), false);
-    } finally {
-      deps.readContext = previousRead;
-    }
-  }
-
   // After a few rejections of requests that fit, another compaction would only
   // spend credits: the error stops looking like an overflow and the next turn
   // rotates the wire session.
@@ -1606,7 +1301,8 @@ try {
       messages: dietMessages,
       options: {},
     });
-    assert.equal(dietEvent.messages.length, dietMessages.length + 1);
+    // Stale tool output is pruned in place; no message is appended.
+    assert.equal(dietEvent.messages.length, dietMessages.length);
     assert.deepEqual(dietEvent.messages[0], dietMessages[0]);
     assert.deepEqual(dietEvent.messages[2], dietMessages[2]);
     assert.deepEqual(dietEvent.messages[3], dietMessages[3]);
@@ -1635,8 +1331,8 @@ try {
       messages: smallMessages,
       options: {},
     });
-    assert.equal(smallEvent.messages.length, smallMessages.length + 1);
-    assert.deepEqual(smallEvent.messages.slice(0, 2), smallMessages);
+    assert.equal(smallEvent.messages.length, smallMessages.length);
+    assert.deepEqual(smallEvent.messages, smallMessages);
 
     // Requests served by another provider are never pruned.
     const foreignEvent = await invokeGlobal("context", {

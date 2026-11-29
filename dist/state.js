@@ -33,6 +33,5 @@ export function createRuntimeState() {
         deniedModels: new Set(),
         toolStats: new Map(),
         subagentSessions: new Set(),
-        recentWindows: new Map(),
     };
 }

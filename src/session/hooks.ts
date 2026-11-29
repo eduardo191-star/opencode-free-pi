@@ -14,16 +14,9 @@ import {
   CONTEXT_DIET_MIN_TOKENS,
   CONTEXT_DIET_SHARE,
   DEFENSE_PROVIDER_ID,
-  FREE_PI_COMPACTION_GUIDANCE,
-  FREE_PI_COMPACTION_MARKER,
-  FREE_PI_GUIDANCE,
-  FREE_PI_GUIDANCE_MARKER,
   MAX_OUTPUT_TOKENS,
   MAX_OUTPUT_TOKENS_CEILING,
   PROVIDER_ID,
-  RECENT_WINDOW_CARRY_MARKER,
-  RECENT_WINDOW_CARRY_MS,
-  RECENT_WINDOW_MARKER,
   RETRY_BASE_DELAY_MS,
   RETRY_MAX_DELAY_MS,
   RETRY_MAX_RETRIES,
@@ -31,8 +24,6 @@ import {
   TRANSPORT_RETRY_BASE_MS,
   TRANSPORT_RETRY_MAX,
   TRANSPORT_RETRY_MAX_DELAY_MS,
-  TURN_REMINDER,
-  TURN_REMINDER_MARKER,
 } from "../constants.js";
 import {
   currentLiveLimits,
@@ -49,8 +40,6 @@ import { parseFreePiError } from "../errors/parse.js";
 import { trimMap } from "../utils/async.js";
 import { pruneStaleToolResults } from "./diet.js";
 import { trimMessagesForBudget, estimateMessageTokens } from "./overflow.js";
-import { buildRecentWindow, carriedWindowGuidance, recentWindowGuidance } from "./recent.js";
-import type { RecentWindow } from "./recent.js";
 import { watchFreePiNotice } from "./notices.js";
 import {
   clearSpuriousOverflows,
@@ -148,161 +137,6 @@ function fitCompactionMessages(
       promptTokens: trimmed.tokens,
     },
   );
-}
-
-/** Adds a system block once, without mutating the array OpenCode may reuse. */
-function appendSystemGuidance(
-  event: any,
-  text: string,
-  marker: string,
-): void {
-  const system = Array.isArray(event.system) ? event.system : [];
-  if (
-    system.some(
-      (part: any) =>
-        part?.type === "text" &&
-        typeof part.text === "string" &&
-        part.text.startsWith(marker),
-    )
-  ) {
-    return;
-  }
-  // A fresh array: OpenCode reuses the event across hooks, and pushing into the
-  // shared array would carry this block into the next, unrelated request.
-  event.system = [...system, { type: "text", text }];
-}
-
-/**
- * Removes guidance blocks that belong to another kind of request. OpenCode can
- * hand the same event to several hooks, so the compaction rules have to be
- * stripped before a primary turn: otherwise the model reads them as an order to
- * answer with a summary and burns the turn writing "## Objective / ## Work
- * State" instead of doing the work.
- */
-function stripSystemGuidance(event: any, markers: readonly string[]): void {
-  if (!Array.isArray(event.system)) return;
-  const kept = event.system.filter(
-    (part: any) =>
-      !(
-        part?.type === "text" &&
-        typeof part.text === "string" &&
-        markers.some((marker) => part.text.startsWith(marker))
-      ),
-  );
-  if (kept.length !== event.system.length) event.system = kept;
-}
-
-/**
- * Reads the newest turns of the session from the native API. That history is
- * the only place where the work done just before a compaction still exists
- * verbatim: OpenCode's own request carries a shortened transcript, and after
- * the compaction it keeps only the latest exchange.
- */
-async function recentWindowForSession(
-  deps: Deps,
-  event: any,
-): Promise<RecentWindow | undefined> {
-  if (typeof event.sessionID !== "string" || event.sessionID.length === 0) {
-    return undefined;
-  }
-  const history = await deps.readContext(event.sessionID).catch(() => []);
-  if (!Array.isArray(history) || history.length === 0) return undefined;
-  return buildRecentWindow(history);
-}
-
-/**
- * Sends the window both in the system prompt and at the end of the request.
- * Free models ignore rules buried up front, but they do read the last message.
- */
-function applyRecentWindow(
-  deps: Deps,
-  event: any,
-  window: RecentWindow,
-): void {
-  const guidance = recentWindowGuidance(window);
-  appendSystemGuidance(event, guidance, RECENT_WINDOW_MARKER);
-  const messages = Array.isArray(event.messages) ? event.messages : [];
-  const already = messages.some((message: any) =>
-    Array.isArray(message?.content)
-      ? message.content.some(
-          (part: any) =>
-            part?.type === "text" &&
-            typeof part.text === "string" &&
-            part.text.startsWith(RECENT_WINDOW_MARKER),
-        )
-      : false,
-  );
-  if (!already) {
-    // A fresh array: OpenCode reuses the event across hooks, and appending to
-    // the shared array would carry this block into the stored conversation and
-    // the next, unrelated request.
-    event.messages = [
-      ...messages,
-      { role: "user", content: [{ type: "text", text: guidance }] },
-    ];
-  }
-  // Keep the same text for the next request: if the summary compressed the
-  // newest turns anyway, the agent still sees what it was doing.
-  trimMap(deps.state.recentWindows, PENDING_LIMIT);
-  deps.state.recentWindows.set(event.sessionID, {
-    at: Date.now(),
-    text: window.text,
-  });
-  deps.log.info(
-    "free-pi quoted the newest turns into the compaction summary",
-    {
-      sessionID: event.sessionID,
-      model: event.model?.id,
-      messages: window.messages,
-      chars: window.text.length,
-      truncated: window.truncated,
-    },
-  );
-}
-
-/**
- * Hands the window saved at the last compaction to the first request after it,
- * once. A stale entry is dropped instead of carried: the summary is the history
- * by then.
- */
-function appendCarriedWindow(deps: Deps, event: any): void {
-  if (typeof event.sessionID !== "string" || event.sessionID.length === 0) {
-    return;
-  }
-  const carried = deps.state.recentWindows.get(event.sessionID);
-  if (!carried) return;
-  deps.state.recentWindows.delete(event.sessionID);
-  if (Date.now() - carried.at > RECENT_WINDOW_CARRY_MS) return;
-  appendSystemGuidance(
-    event,
-    carriedWindowGuidance(carried.text),
-    RECENT_WINDOW_CARRY_MARKER,
-  );
-}
-
-/**
- * Puts the two rules weak free models forget on long conversations at the end
- * of a primary request. The ad turn is resolved before this runs, so the
- * reminder never leaks into `x-ad-context`. A fresh array keeps it out of the
- * stored conversation and out of a later compaction request.
- */
-function appendTurnReminder(event: any): void {
-  const messages = Array.isArray(event.messages) ? event.messages : [];
-  const already = messages.some((message: any) =>
-    Array.isArray(message?.content)
-      ? message.content.some(
-          (part: any) =>
-            part?.type === "text" &&
-            typeof part.text === "string" &&
-            part.text.startsWith(TURN_REMINDER_MARKER),
-        )
-      : false,
-  );
-  if (already) return;
-  event.messages = [
-    ...messages,
-    { role: "user", content: [{ type: "text", text: TURN_REMINDER }] },
-  ];
 }
 
 /**
@@ -437,19 +271,7 @@ async function applyGeneration(
   }
 
   if (kind === "compaction") {
-    // Quote the newest turns first: they must survive the trim below, because
-    // OpenCode keeps only the last exchange beside the summary afterwards.
-    const window = await recentWindowForSession(deps, event);
-    const reserve = window
-      ? Math.ceil(recentWindowGuidance(window).length / 4)
-      : 0;
-    fitCompactionMessages(deps, event, reserve);
-    appendSystemGuidance(
-      event,
-      FREE_PI_COMPACTION_GUIDANCE,
-      FREE_PI_COMPACTION_MARKER,
-    );
-    if (window) applyRecentWindow(deps, event, window);
+    fitCompactionMessages(deps, event);
     // OpenCode sends the messages it is folding into the summary, which is the
     // same set pi reports through `session_before_compact`.
     recordCompaction(
@@ -464,14 +286,8 @@ async function applyGeneration(
     // model receives (the whole compacted history goes out every time).
     markWireSessionDirty(deps, event.sessionID);
   } else if (kind === "primary") {
-    // The free models tend to skip planning and claim work they did not do;
-    // the CLI gets a much larger agent prompt. This is the compact equivalent.
-    stripSystemGuidance(event, [FREE_PI_COMPACTION_MARKER]);
-    appendSystemGuidance(event, FREE_PI_GUIDANCE, FREE_PI_GUIDANCE_MARKER);
     applyContextDiet(deps, event);
-    appendCarriedWindow(deps, event);
   } else {
-    stripSystemGuidance(event, [FREE_PI_COMPACTION_MARKER]);
     applyContextDiet(deps, event);
   }
 
@@ -485,9 +301,6 @@ async function applyGeneration(
   if (turn) {
     rememberPending(deps, pendingKeyOf(event.sessionID, agent, kind), turn);
   }
-
-  // After the ad turn: the reminder must not be mistaken for the user prompt.
-  if (kind === "primary") appendTurnReminder(event);
 }
 
 /** Adds auth and per-turn ad headers to the outgoing model request. */

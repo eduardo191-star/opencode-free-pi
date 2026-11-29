@@ -12,7 +12,6 @@ const {
   installFreePiAgents,
   installFreePiSkill,
 } = await import("../dist/agents/definitions.js");
-const { FREE_PI_GUIDANCE } = await import("../dist/constants.js");
 
 const dir = await mkdtemp(join(tmpdir(), "freepi-agents-"));
 try {
@@ -87,14 +86,6 @@ try {
   assert.doesNotMatch(FREE_PI_SKILL, /remember/);
   assert.doesNotMatch(FREE_PI_SKILL, /free_pi_buy_credits/);
   assert.doesNotMatch(FREE_PI_SKILL, /fusion/i);
-
-  // The per-request guidance points every free-pi model at OpenCode's native
-  // delegation, skills and project instructions.
-  assert.match(FREE_PI_GUIDANCE, /subagent/);
-  assert.match(FREE_PI_GUIDANCE, /free-pi\/scout/);
-  assert.match(FREE_PI_GUIDANCE, /free-pi\/worker/);
-  assert.match(FREE_PI_GUIDANCE, /skill/);
-  assert.match(FREE_PI_GUIDANCE, /AGENTS\.md/);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }
