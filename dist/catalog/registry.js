@@ -1,5 +1,5 @@
 /** Fetches the models.dev capability registry. */
-import { REGISTRY_ATTEMPTS, REGISTRY_RETRY_MS, REGISTRY_TIMEOUT_MS, REGISTRY_TTL_MS, } from "../constants.js";
+import { REGISTRY_ATTEMPTS, REGISTRY_BODY_TIMEOUT_MS, REGISTRY_RETRY_MS, REGISTRY_TIMEOUT_MS, REGISTRY_TTL_MS, } from "../constants.js";
 import { sleep } from "../utils/async.js";
 import { modelsRegistryUrl } from "../utils/urls.js";
 function isRegistry(value) {
@@ -16,19 +16,35 @@ async function requestRegistry() {
     const url = base.endsWith(".json") ? base : `${base}/api.json`;
     let lastError;
     for (let attempt = 1; attempt <= REGISTRY_ATTEMPTS; attempt += 1) {
+        // The registry payload is ~7 MB. A single deadline covering the body made
+        // every request on a mobile connection time out at 3.5s even though the
+        // headers arrive quickly, so the deadline only guards the response head
+        // and the body gets its own, larger budget.
+        const controller = new AbortController();
+        const headerTimer = setTimeout(() => controller.abort(new Error("request timed out")), REGISTRY_TIMEOUT_MS);
         try {
             const response = await fetch(url, {
                 headers: { accept: "application/json" },
-                signal: AbortSignal.timeout(REGISTRY_TIMEOUT_MS),
+                signal: controller.signal,
             });
+            clearTimeout(headerTimer);
             if (!response.ok)
                 throw new Error(`HTTP ${response.status}`);
-            return (await response.json());
+            const bodyTimer = setTimeout(() => controller.abort(new Error("request timed out")), REGISTRY_BODY_TIMEOUT_MS);
+            try {
+                return (await response.json());
+            }
+            finally {
+                clearTimeout(bodyTimer);
+            }
         }
         catch (error) {
             lastError = error;
             if (attempt < REGISTRY_ATTEMPTS)
                 await sleep(500 * attempt);
+        }
+        finally {
+            clearTimeout(headerTimer);
         }
     }
     throw lastError instanceof Error

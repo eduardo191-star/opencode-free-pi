@@ -119,6 +119,8 @@ export declare const CATALOG_RECOVERY_LOG_EVERY = 10;
 export declare const REGISTRY_TTL_MS: number;
 export declare const REGISTRY_RETRY_MS = 60000;
 export declare const REGISTRY_TIMEOUT_MS = 3500;
+/** The registry body is ~7 MB; reading it needs far more than the header budget. */
+export declare const REGISTRY_BODY_TIMEOUT_MS = 60000;
 export declare const REGISTRY_ATTEMPTS = 2;
 export declare const DEFAULT_MODELS_REGISTRY_URL = "https://models.opencode.ai";
 export declare const QUOTA_TTL_MS = 30000;
