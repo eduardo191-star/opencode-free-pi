@@ -202,6 +202,8 @@ async function setup(ctx) {
             resolve();
         };
         const timer = setTimeout(finish, ms);
+        // The recovery wait must never be the reason the process stays alive.
+        timer.unref?.();
         abort.signal.addEventListener("abort", finish, { once: true });
     });
     const catalogRecovery = (async () => {

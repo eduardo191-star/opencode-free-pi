@@ -247,6 +247,8 @@ async function setup(ctx: Plugin.Context): Promise<() => Promise<void>> {
         resolve();
       };
       const timer = setTimeout(finish, ms);
+      // The recovery wait must never be the reason the process stays alive.
+      (timer as { unref?: () => void }).unref?.();
       abort.signal.addEventListener("abort", finish, { once: true });
     });
   const catalogRecovery = (async () => {
