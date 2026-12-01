@@ -1187,9 +1187,10 @@ try {
     assert.equal(reloads > 0, true);
   }
 
-  // A compaction request larger than the learned ceiling drops the oldest user
-  // turns, because OpenCode ends the turn when its summarizer request is
-  // refused. The compaction keeps OpenCode's own output budget.
+  // A compaction request larger than the learned ceiling is sent untouched:
+  // rewriting history could orphan tool results from their calls, so
+  // OpenCode's own compaction now handles long sessions. The compaction keeps
+  // OpenCode's own output budget.
   {
     const big = (id) => ({
       id,
@@ -1201,16 +1202,18 @@ try {
       role: "user",
       content: [{ type: "text", text: "keep me" }],
     };
+    const compactionMessages = [big("m_old"), big("m_mid"), newest];
     const trimEvent = await invoke("compaction", "free-pi", {
       sessionID: "ses_trim",
       agent: "build",
       kind: "compaction",
       model: { providerID: "free-pi", id: "hy4-flash" },
       system: [],
-      messages: [big("m_old"), big("m_mid"), newest],
+      messages: compactionMessages,
       options: { maxTokens: 1_000_000 },
     });
-    assert.ok(trimEvent.messages.length < 3, String(trimEvent.messages.length));
+    assert.equal(trimEvent.messages.length, compactionMessages.length);
+    assert.deepEqual(trimEvent.messages, compactionMessages);
     assert.equal(trimEvent.messages.at(-1).id, "m_newest");
     assert.equal(
       trimEvent.options.maxTokens,
@@ -1271,9 +1274,10 @@ try {
     globalThis.fetch = originalFetch;
   }
 
-  // A long primary request keeps its turns and instructions but collapses
-  // stale tool payloads, so the free models stay inside the range where they
-  // still follow the working rules.
+  // A long primary request is sent untouched: collapsing stale tool payloads
+  // rewrote history and could orphan tool results from their calls, which made
+  // models repeat actions they had already done. OpenCode's own compaction
+  // handles long sessions now.
   {
     deps.state.contextLimits.set("free-pi/hy4-flash", 200_000);
     const dietMessages = [
@@ -1301,40 +1305,11 @@ try {
       messages: dietMessages,
       options: {},
     });
-    // Stale tool output is pruned in place; no message is appended.
-    assert.equal(dietEvent.messages.length, dietMessages.length);
-    assert.deepEqual(dietEvent.messages[0], dietMessages[0]);
-    assert.deepEqual(dietEvent.messages[2], dietMessages[2]);
-    assert.deepEqual(dietEvent.messages[3], dietMessages[3]);
-    assert.match(
-      dietEvent.messages[1].content[0].result.value,
-      /characters of this tool result were pruned/,
-    );
-    assert.ok(
-      infos.some((entry) =>
-        /pruned stale tool results/i.test(entry.message),
-      ),
-      "the diet is logged",
-    );
+    // The request is not rewritten: same order, same count, same objects.
+    assert.equal(dietEvent.messages, dietMessages);
+    assert.deepEqual(dietEvent.messages, dietMessages);
 
-    // Already inside the budget: the list is left untouched.
-    const smallMessages = [
-      { role: "user", content: "hola" },
-      { role: "tool", tool_call_id: "t1", content: "salida" },
-    ];
-    const smallEvent = await invoke("context", "free-pi", {
-      sessionID: "ses_diet_small",
-      agent: "build",
-      kind: "primary",
-      model: { providerID: "free-pi", id: "hy4-flash" },
-      system: [],
-      messages: smallMessages,
-      options: {},
-    });
-    assert.equal(smallEvent.messages.length, smallMessages.length);
-    assert.deepEqual(smallEvent.messages, smallMessages);
-
-    // Requests served by another provider are never pruned.
+    // Requests served by another provider are left untouched too.
     const foreignEvent = await invokeGlobal("context", {
       sessionID: "ses_foreign",
       kind: "primary",
@@ -1434,7 +1409,6 @@ try {
     (entry) =>
       !/compact loop stopped/i.test(entry.message) &&
       !/lowering the advertised window/i.test(entry.message) &&
-      !/trimmed the compaction request/i.test(entry.message) &&
       !/could not be reached; retrying/i.test(entry.message),
   );
   assert.equal(unexpected.length, 0, JSON.stringify(warnings));

@@ -68,9 +68,10 @@ assert.deepEqual(free.reasoning_options, [
     values: ["none", "minimal", "low", "medium", "high", "max"],
   },
 ]);
-// The CLI's levels are always advertised and `medium` is the default; leaving
-// the effort unset made free models answer before thinking.
-assert.deepEqual(free.settings, { reasoningEffort: "high" });
+// The CLI's levels are always advertised and `max` is the default: the
+// reasoning_tokens in the usage response vary with the level, so `max` is the
+// level that thinks longest.
+assert.deepEqual(free.settings, { reasoningEffort: "max" });
 assert.equal(free.enabled, true);
 
 // free-pi's free models were probed against the live gateway: every one of them
@@ -230,17 +231,19 @@ assert.deepEqual(
 // Without catalog options the same CLI set applies.
 assert.deepEqual(modelVariants(undefined, 8_192), cliLevels);
 
-// The default effort is `medium` for every model, because an unset effort made
-// the free models skip planning altogether. Budget-style catalogs use `high`.
+// The default effort is `max` for every model: the reasoning_tokens in the
+// usage response vary with the level, so `max` is the one that thinks longest.
+// Budget-style catalogs use `high`, because the budget fields would be inert
+// over OpenCode's openai-compatible route.
 const { preferredReasoningEffort, isReasoningEffort } = await import(
   "../dist/catalog/models.js"
 );
-assert.equal(preferredReasoningEffort(undefined), "high");
+assert.equal(preferredReasoningEffort(undefined), "max");
 assert.equal(
   preferredReasoningEffort([{ type: "effort", values: ["low", "high"] }]),
-  "high",
+  "max",
 );
-assert.equal(preferredReasoningEffort([{ type: "toggle" }]), "high");
+assert.equal(preferredReasoningEffort([{ type: "toggle" }]), "max");
 assert.equal(
   preferredReasoningEffort([{ type: "budget_tokens", min: 1, max: 2 }]),
   "high",
@@ -259,7 +262,7 @@ assert.equal(v2.capabilities.tools, true);
 assert.deepEqual(v2.capabilities.input, ["text", "image"]);
 assert.deepEqual(v2.capabilities.output, ["text"]);
 assert.equal(v2.capabilities.temperature, false);
-assert.deepEqual(v2.settings, { reasoningEffort: "high" });
+assert.deepEqual(v2.settings, { reasoningEffort: "max" });
 assert.deepEqual(v2.variants, [
   { id: "none", settings: { reasoningEffort: "none" } },
   { id: "minimal", settings: { reasoningEffort: "minimal" } },
