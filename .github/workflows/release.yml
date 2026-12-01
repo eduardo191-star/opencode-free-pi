@@ -112,14 +112,17 @@ jobs:
           URL="https://registry.npmjs.org/$ENCODED/-/$(node -p "'$NAME'.split('/').pop()")-$VERSION.tgz"
           echo "Waiting for $URL"
           READY=0
-          for attempt in $(seq 1 40); do
+          # CDN replication is measured in minutes, not seconds: 0.7.23/0.7.24
+          # and 0.7.26 all needed more than the original 200s. Wait up to
+          # ~25 minutes (60 checks x 25s) before giving up.
+          for attempt in $(seq 1 60); do
             CODE=$(curl -s -o /dev/null -w "%{http_code}" -L "$URL" || true)
             if [ "$CODE" = "200" ]; then
               echo "tarball available after $attempt check(s)"
               READY=1
               break
             fi
-            sleep 5
+            sleep 25
           done
           if [ "$READY" != "1" ]; then
             echo "::error::tarball for $VERSION never resolved; leaving 'latest' untouched"
