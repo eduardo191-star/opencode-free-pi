@@ -264,7 +264,10 @@ async function sendProbe(
         "content-type": "application/json",
         authorization: `Bearer ${token}`,
         "x-client-version": deps.state.latestClientVersion,
-        "x-session-id": `free-pi-window-${Date.now().toString(36)}`,
+        "x-session-id": `free-pi-window-${Date.now().toString(36)}-${Math
+          .random()
+          .toString(36)
+          .slice(2, 8)}`,
         "x-ad-context": "none",
       },
       body: JSON.stringify({

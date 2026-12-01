@@ -35,32 +35,6 @@ export type RequestProfile = {
  * the model's text window, so callers must not learn a ceiling from it.
  */
 export declare function profileRequest(body: string): RequestProfile;
-/** Token count of a request body, without the extra facts. */
-export declare function measureRequestTokens(body: string): number;
-/**
- * Cheap per-message estimate; the body is serialized once per message.
- *
- * Assistant reasoning is stored in the session but the provider lowering drops
- * it before the request (`FREE_PI_TRACE` shows `reasoningChars: 0`). Counting it
- * made the diet and the compaction trim believe a prompt was 30-50k tokens
- * larger than the wire, so they pruned or dropped turns the model never saw.
- */
-export declare function estimateMessageTokens(message: unknown): number;
-/**
- * Keeps the newest part of a message list inside `budget` tokens, cutting only
- * at user turns so an assistant tool call never loses its results.
- *
- * OpenCode refuses to compact when the summarization request itself is still
- * too large, and then the turn dies with nothing but the checkpoint shown. The
- * gateway's real ceiling is lower than the advertised window, so the plugin
- * trims the oldest turns it can spare before the summarizer is asked to read
- * them.
- */
-export declare function trimMessagesForBudget(messages: readonly unknown[], budget: number): {
-    readonly messages: readonly unknown[];
-    readonly dropped: number;
-    readonly tokens: number;
-};
 /**
  * Records a rejection of a request that fits, and returns the number of them
  * seen for the session inside the current window. A run of them means the

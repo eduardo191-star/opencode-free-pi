@@ -12,6 +12,16 @@ export const DEFAULT_CLIENT_VERSION = "0.6.28";
 export const CONSENT_VERSION = "4";
 
 /**
+ * The model a fresh session gets when the user has not chosen one. The
+ * catalog's own `default_model` points at the fastest cheap model, which is
+ * right for the phone app but wrong for coding work: an unset effort makes the
+ * free models answer before they think. `glm-5.3-flash` reasons longest of the
+ * free models, so it is the better default here; the catalog default stays the
+ * fallback when this id ever disappears.
+ */
+export const DEFAULT_FREE_MODEL_ID = "glm-5.3-flash";
+
+/**
  * The provider CLI's window. The gateway enforces its own ceiling but does not
  * publish it, so this is the starting point; `verifyGatewayWindow` replaces it
  * with what the server actually accepts.
@@ -20,15 +30,6 @@ export const CONTEXT_WINDOW = 200_000;
 /** Largest window the plugin will ever advertise after measuring the gateway. */
 export const MAX_CONTEXT_WINDOW = 1_000_000;
 export const MAX_OUTPUT_TOKENS = 32_768;
-/**
- * Share of the advertised window a primary request may occupy before stale
- * tool results are collapsed. Long free-pi sessions reach 100k-170k prompts
- * and the free models then lose the middle of the conversation even though the
- * gateway still accepts them.
- */
-export const CONTEXT_DIET_SHARE = 0.4;
-/** Below this window the diet is pointless: the request is small anyway. */
-export const CONTEXT_DIET_MIN_TOKENS = 24_000;
 /**
  * Upper bound for a model that publishes a larger output budget. Reasoning
  * tokens share this budget, so a model that can emit more must not be pinned to
@@ -53,10 +54,13 @@ export const SUBAGENT_HEADER = "x-freepi-subagent";
  * dozen reasoning tokens even on tasks that need planning. The gateway accepts
  * every level (measured with curl_cffi) but currently does not let the level
  * change how long the upstream thinks, so the plugin also asks for explicit
- * step-by-step checking in the prompt and defaults to `high`. `none`/`minimal`
- * stay one pick away when speed matters more than care.
+ * step-by-step checking in the prompt and defaults to `max`. The gateway
+ * accepts every level (measured with curl_cffi) and the reasoning_tokens in
+ * the usage response vary with the level, so `max` is the level that thinks
+ * longest. `none`/`minimal` stay one pick away when speed matters more than
+ * care.
  */
-export const DEFAULT_REASONING_EFFORT = "high";
+export const DEFAULT_REASONING_EFFORT = "max";
 export const REASONING_EFFORTS = [
   "none",
   "minimal",

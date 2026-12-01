@@ -44,6 +44,7 @@ const ERROR_TEXT = {
     rate_limited: "Another image question is already running or requests are too frequent. Do not call look_at_image again in this turn unless the user asks.",
     not_configured: "Image understanding is not available on this server. Do not call look_at_image again in this session.",
     upstream_error: "The vision provider failed. You may retry once.",
+    image_screen_unavailable: "Image checking is unavailable right now (the server said so itself). Wait a moment and try once more; if it fails again, continue without this tool.",
     account_review: "This account is under review, so image understanding is disabled. Do not retry; tell the user and continue without it.",
     invalid_request: "The server rejected this image or question. Do not retry the same call; check the file is a valid PNG, JPEG or WebP under 5 MB.",
 };

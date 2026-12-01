@@ -36,6 +36,7 @@ import {
   CATALOG_RECOVERY_DELAYS_MS,
   CATALOG_RECOVERY_INTERVAL_MS,
   CATALOG_RECOVERY_LOG_EVERY,
+  DEFAULT_FREE_MODEL_ID,
   DEFENSE_PROVIDER_ID,
   PROVIDER_ID,
 } from "./constants.js";
@@ -267,7 +268,7 @@ async function setup(ctx: Plugin.Context): Promise<() => Promise<void>> {
 
   await ctx.provider.transform((editor) => {
     // Re-index on every transform: a learned context/output ceiling changes the
-    // built model, and the diet and maxTokens cap read these maps. Refreshing
+    // built model, and the maxTokens cap reads these maps. Refreshing
     // only at setup would keep budgeting against the old window after a reload.
     indexModelState();
     applyProvider(
@@ -315,14 +316,18 @@ async function setup(ctx: Plugin.Context): Promise<() => Promise<void>> {
     }
   }
 
-  // V1 selected the catalog default when the user had no model configured.
+  // A fresh session gets the model that reasons longest of the free ones, not
+  // the catalog's phone-app default (`particle`, the fastest cheap model). The
+  // catalog default stays the fallback for the day this id disappears.
   await ctx.model.transform((editor) => {
     if (editor.default.get()) return;
     const models = buildMain();
     const preferred =
+      (models[DEFAULT_FREE_MODEL_ID] ? DEFAULT_FREE_MODEL_ID : undefined) ??
       (currentCatalog?.default_model && models[currentCatalog.default_model]
         ? currentCatalog.default_model
-        : undefined) ?? Object.keys(models)[0];
+        : undefined) ??
+      Object.keys(models)[0];
     if (preferred) editor.default.set(PROVIDER_ID, preferred);
   });
 
