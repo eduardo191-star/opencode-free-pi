@@ -115,18 +115,21 @@ async function setup(ctx) {
     const buildMain = () => withoutDenied(PROVIDER_ID, buildModels(currentMain, candidates, buildOptions));
     const buildDefense = () => withoutDenied(DEFENSE_PROVIDER_ID, buildModels(currentDefense, candidates, buildOptions));
     function indexModelState() {
-        const mainNow = buildMain();
-        const defenseNow = buildDefense();
-        for (const [id, model] of Object.entries(mainNow)) {
+        // Rebuilt, not appended: a model that disappears or stops accepting images
+        // must stop being treated as image-capable, or a later `read` keeps sending
+        // an attachment the current catalog no longer supports.
+        const images = new Set();
+        for (const [id, model] of Object.entries(buildMain())) {
             if (model.modalities.input.includes("image")) {
-                state.imageModels.add(`${PROVIDER_ID}/${id}`);
+                images.add(`${PROVIDER_ID}/${id}`);
             }
         }
-        for (const [id, model] of Object.entries(defenseNow)) {
+        for (const [id, model] of Object.entries(buildDefense())) {
             if (model.modalities.input.includes("image")) {
-                state.imageModels.add(`${DEFENSE_PROVIDER_ID}/${id}`);
+                images.add(`${DEFENSE_PROVIDER_ID}/${id}`);
             }
         }
+        state.imageModels = images;
     }
     indexModelState();
     const credential = await deps.activeCredential().catch(() => undefined);

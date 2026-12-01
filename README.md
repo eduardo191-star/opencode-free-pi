@@ -123,9 +123,10 @@ Después de iniciar sesión, ejecuta `/reload` en OpenCode o reinícialo.
   funciona es pedir el trabajo explícito: con la regla de «escribe cada paso,
   recalcula por un segundo método y no respondas hasta que coincidan», el mismo
   modelo subió de ~450 a ~1250 tokens de razonamiento y acertó 5/5 problemas de
-  lógica frente a 3/5 sin la regla. Por eso la guía de trabajo prioriza la
-  respuesta lenta y verificada, y el límite de salida se deja amplio para que
-  esa cadena no se trunque.
+  lógica frente a 3/5 sin la regla. Esa instrucción es una recomendación de uso
+  para tu mensaje, no un prompt que el plugin inyecte: el plugin no añade
+  instrucciones a la sesión. El límite de salida se deja amplio para que la
+  cadena de razonamiento no se trunque.
 - **Capacidades iguales al CLI**: todos los modelos se registran con
   razonamiento activo, coste cero, la ventana medida y el límite de salida que
   publica el upstream (32k por defecto, hasta 131k). No se fuerza temperatura ni
@@ -161,11 +162,11 @@ Después de iniciar sesión, ejecuta `/reload` en OpenCode o reinícialo.
 - **Timeouts del CLI**: 5 minutos para las cabeceras y para cada trozo de la
   respuesta, los mismos valores que `httpIdleTimeoutMs` de pi.
 - Anuncios e impresiones asociados al turno correcto. El contexto del anuncio se
-  construye solo con el último mensaje real del usuario: se ignoran el
-  recordatorio del plugin y los mensajes sintéticos que OpenCode inserta en el
-  mismo turno (resultado de un subagente, salida de un shell en segundo plano,
-  AGENTS.md, reinicio del servidor o respuesta interrumpida), que antes
-  rotaban el anuncio a mitad de turno y enviaban ids internos como contexto.
+  construye solo con el último mensaje real del usuario: se ignoran los
+  mensajes sintéticos que OpenCode inserta en el mismo turno (resultado de un
+  subagente, salida de un shell en segundo plano, AGENTS.md, reinicio del
+  servidor o respuesta interrumpida), que antes rotaban el anuncio a mitad de
+  turno y enviaban ids internos como contexto.
 - Cada agente y subagente usa su propio `x-session-id`, `x-turn-id` y contexto
   de anuncios; nunca reutiliza los del agente principal.
 - **Cierre de sesión**: free-pi limita la cuenta a 4 sesiones simultáneas. El
