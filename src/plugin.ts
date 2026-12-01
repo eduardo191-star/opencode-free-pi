@@ -226,7 +226,9 @@ async function setup(ctx: Plugin.Context): Promise<() => Promise<void>> {
     try {
       registrations.push(await tool.register());
     } catch (error) {
-      log.warn(`Could not register the ${tool.name} tools`, error);
+      log.warn(`Could not register the ${tool.name} tools`, {
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
   const abort = new AbortController();

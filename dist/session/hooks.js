@@ -208,9 +208,9 @@ async function hookForProviders(ctx, name, callback, registrations) {
     }
 }
 /**
- * Handles every free-pi HTTP response: replays a busy session, rewrites
- * context overflows into something OpenCode compacts on, turns long-lived
- * limits into readable messages and watches for server notices.
+ * Handles every free-pi HTTP response: rewrites context overflows into
+ * something OpenCode compacts on, turns long-lived limits into readable
+ * messages and watches for server notices.
  *
  * Split from `registerSessionHooks` because the response path is the plugin's
  * most intricate logic and it was buried mid-function.

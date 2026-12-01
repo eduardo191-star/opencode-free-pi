@@ -10,7 +10,8 @@
  * The mapping is also stored in plugin storage, which is how an OpenCode
  * session reopened after a restart reconnects to the same provider session
  * instead of starting a new one. If that old id turns out to be locked, the
- * existing replay path rotates it on the first `429 concurrent`.
+ * request fails with `429 concurrent` and OpenCode's retry finds the session
+ * marked dirty, which rotates the id before the next attempt.
  */
 import { trimSet } from "../utils/async.js";
 const DIRTY_LIMIT = 256;
