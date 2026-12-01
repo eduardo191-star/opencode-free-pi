@@ -280,7 +280,6 @@ demás modelos no las ven ni pueden ejecutarlas.
 | `web_search`     | Busca en la web y devuelve título, URL, fecha y texto de cada resultado. |
 | `docs_lookup`    | Consulta documentación actual de una librería o framework.               |
 | `free_pi_usage`  | Muestra cuota restante, créditos, tokens y tier de la cuenta.            |
-| `free_pi_subagent_read` | Lee la transcripción de una sesión hija: prompts, herramientas y respuesta. |
 
 `generate_image` acepta `prompt`, `aspect_ratio` (`1:1`, `16:9`, `9:16`, `4:3`,
 `3:2`) y un `name` opcional para el archivo. Rechaza tipos que no sean PNG,
@@ -300,83 +299,36 @@ con su hora de recarga en ET, los créditos premium o de referidos y los tokens
 de hoy y de por vida. Si el servidor asigna el carril lento, incluye el aviso
 del CLI.
 
-`free_pi_subagent_read` recibe el `sessionID` que devuelve la herramienta
-`subagent` y devuelve la conversación de esa sesión hija: el prompt recibido,
-cada llamada a herramienta con su entrada y su resultado, y el texto final del
-subagente. Antes de leer comprueba con `session.get` que `parentID` sea la sesión
-que llama, así que no puede abrir sesiones ajenas. Sin `sessionID` lista las
-sesiones hijas de la sesión actual con su agente y su resultado. El transcript se
-mantiene dentro de un presupuesto de caracteres (`maxChars`, 60k por defecto) y,
-si no cabe, conserva los turnos más recientes y lo indica.
-
 La compra de créditos y la guía de free-pi ya no se exponen como herramientas:
 se resuelven en el dashboard y la documentación de free-pi, sin gastar cuota ni
 añadir ruido al contexto.
 
-## Agentes y subagentes
+## Agentes y skills
 
-El CLI incluye cuatro personalidades de agente. El plugin las instala como
-agentes Markdown nativos de OpenCode en el directorio global de configuración:
+Los agentes, sus prompts y las skills son de OpenCode. El plugin no define
+personalidades, no escribe archivos en el directorio de configuración, no
+registra skills y no inyecta instrucciones propias en la sesión. Se usan los
+agentes nativos (`build`, `plan`, `general`, `explore`), los agentes y skills que
+el usuario configure en OpenCode, y la herramienta `subagent` tal cual.
 
-```text
-~/.config/opencode/agents/free-pi/
-├── scout.md      → free-pi/scout
-├── planner.md    → free-pi/planner
-├── worker.md     → free-pi/worker
-└── reviewer.md   → free-pi/reviewer
-```
+Las versiones anteriores del plugin dejaban cuatro agentes Markdown y una skill
+en `~/.config/opencode`. Al arrancar, esta versión elimina solo esos archivos si
+conservan su marca de gestión; cualquier archivo que el usuario haya editado o
+reemplazado se respeta y sigue siendo de OpenCode.
 
-| Agente            | Uso                                                              |
-| ----------------- | ---------------------------------------------------------------- |
-| `free-pi/scout`   | Reconocimiento de solo lectura; devuelve hallazgos estructurados. |
-| `free-pi/planner` | Plan de implementación de solo lectura, listo para un worker.     |
-| `free-pi/worker`  | Ejecuta una tarea completa en su propia ventana de contexto.      |
-| `free-pi/reviewer`| Revisión de solo lectura con archivo y línea.                     |
+La herramienta `subagent` está disponible para **cualquier** modelo, no solo
+para los free-pi. El plugin garantiza además que todos los modelos gratuitos
+anuncien soporte de tools, de modo que el runner nunca oculte `subagent` por una
+capacidad incorrecta de models.dev. Cuando el hijo termina, OpenCode inyecta su
+informe en la sesión padre y lo repite tras cada ronda posterior.
 
-Usan `mode: all`, así que aparecen en el selector `/agents` de la TUI como
-agente principal **y** se pueden lanzar con la herramienta `subagent` nativa.
-Heredan el modelo free-pi de la sesión padre. Como subagentes corren en segundo
-plano, comparten el allowance diario y envían su informe al agente principal.
-Así se conservan las sesiones hijas, los permisos, la profundidad de subagentes
-y el resto del comportamiento nativo.
+## Contexto y memoria
 
-La herramienta `subagent` es la de OpenCode y está disponible para **cualquier
-modelo**, no solo para los agentes `free-pi/*`: también puede lanzarlos un
-modelo de otro proveedor configurado en OpenCode. El plugin garantiza además que
-todos los modelos gratuitos anuncien soporte de tools, de modo que el runner
-nunca oculte `subagent` por una capacidad incorrecta de models.dev. Cuando el
-hijo termina, OpenCode inyecta su informe en la sesión padre; para ver lo que
-realmente ejecutó, el padre llama a `free_pi_subagent_read` con el `sessionID`
-del hijo.
-
-El plugin solo reescribe estos archivos si conservan su marca de gestión; si el
-usuario edita o reemplaza uno, se respeta tal cual.
-
-## Skill y contexto
-
-El plugin instala una skill nativa en:
-
-```text
-~/.config/opencode/skills/free-pi/SKILL.md
-```
-
-OpenCode la descubre con su propio cargador (ID `free-pi`), la anuncia cuando es
-relevante y el agente la carga con su herramienta `skill`. Contiene la lista de
-herramientas, los subagentes y las reglas de allowance. Si el directorio de
-configuración no se puede escribir, el plugin la registra mediante la API de
-skills como respaldo.
-
-Cada petición principal de free-pi recibe además una guía breve que pide
-delegar el trabajo grande en `free-pi/scout`, `free-pi/planner`,
-`free-pi/worker` o `free-pi/reviewer` con `subagent`, cargar skills con `skill`
-y seguir `AGENTS.md` en lugar de inventar convenciones. Esa guía solo se añade a
-las peticiones de `free-pi` y `free-pi-defense`.
-
-La memoria, las sesiones y el contexto son los de OpenCode: `AGENTS.md` y los
-archivos de `instructions` se cargan de forma nativa, las sesiones persisten y
-se reanudan, y la compactación pliega conversaciones largas en un resumen. El
-plugin no crea archivos de memoria propios ni duplica el almacén de sesiones;
-los hechos duraderos del proyecto van en `AGENTS.md`.
+La memoria, las sesiones, el contexto y la compactación son los de OpenCode:
+`AGENTS.md` y los archivos de `instructions` se cargan de forma nativa, las
+sesiones persisten y se reanudan, y la compactación pliega conversaciones largas
+en un resumen. El plugin no crea archivos de memoria propios, no duplica el
+almacén de sesiones y no añade prompts de sistema propios.
 
 Las herramientas `todo` y `ask_user` del CLI no se duplican: OpenCode ya tiene
 un gestor de todos nativo y su propia herramienta de preguntas al usuario, con

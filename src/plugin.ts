@@ -1,16 +1,6 @@
 /** OpenCode V2 plugin entry point for free-pi. */
 
 import { Plugin } from "@opencode/plugin";
-import {
-  FREE_PI_SKILL,
-  FREE_PI_SKILL_DESCRIPTION,
-  FREE_PI_SKILL_ID,
-  FREE_PI_SKILL_NAME,
-  freePiSkillPath,
-  installFreePiAgents,
-  installFreePiSkill,
-  openCodeConfigDir,
-} from "./agents/definitions.js";
 import { fetchQuota } from "./api/quota.js";
 import { closeFreePiSession } from "./api/session.js";
 import { readCredentialsToken } from "./auth/credentials.js";
@@ -38,6 +28,7 @@ import type { Deps } from "./deps.js";
 import type { ModelMap } from "./types.js";
 import { registerIntegration } from "./integration/setup.js";
 import { createLogger } from "./logging.js";
+import { removeLegacyFreePiFiles } from "./legacy.js";
 import { applyDirectNetwork } from "./network/direct.js";
 import { subscribeEvents } from "./session/events.js";
 import { registerSessionHooks } from "./session/hooks.js";
@@ -45,7 +36,6 @@ import { cancelAllFinalizeTimers } from "./session/track.js";
 import { createRuntimeState } from "./state.js";
 import { registerGenerateImageTool } from "./tools/image-generate.js";
 import { registerUsageTool } from "./tools/usage.js";
-import { registerSubagentTool } from "./tools/subagent.js";
 import { registerVisionTool } from "./tools/vision.js";
 import { registerWebTools } from "./tools/web.js";
 import { settle } from "./utils/async.js";
@@ -82,95 +72,21 @@ async function setup(ctx: Plugin.Context): Promise<() => Promise<void>> {
         return [];
       }
     },
-    readSession: async (sessionID) => {
-      try {
-        const info = await ctx.session.get({ sessionID });
-        return {
-          id: info.id,
-          parentID: info.parentID,
-          title: info.title,
-          agent: info.agent,
-          outcome: info.outcome,
-          updated: info.time?.updated,
-        };
-      } catch {
-        return undefined;
-      }
-    },
-    listSubagentSessions: async (parentID) => {
-      try {
-        const result = await ctx.session.list({ parentID, limit: 50 });
-        return (result.data ?? []).map((info) => ({
-          id: info.id,
-          parentID: info.parentID,
-          title: info.title,
-          agent: info.agent,
-          outcome: info.outcome,
-          updated: info.time?.updated,
-        }));
-      } catch {
-        return [];
-      }
-    },
     storage: ctx.storage,
   };
 
-  // OpenCode owns agents and skills. The plugin only installs the CLI's
-  // subagent personalities as native Markdown agents and registers one skill,
-  // so the picker, the subagent tool, permissions and reloads stay native.
-  const nativeRegistrations: Array<{ dispose: () => Promise<void> }> = [];
+  // Agents, skills and their prompts are OpenCode's. Remove the files earlier
+  // releases seeded so their prompts stop applying; user-owned files stay.
   try {
-    const agents = await installFreePiAgents();
-    if (agents.changed) {
-      await ctx.agent.reload();
+    const removed = await removeLegacyFreePiFiles();
+    if (removed.length > 0) {
       log.info(
-        `Installed ${agents.installed.length} native free-pi subagent(s)`,
-        agents.installed,
-      );
-    }
-    if (agents.skipped.length > 0) {
-      log.warn(
-        "Left user-owned free-pi agent files untouched",
-        agents.skipped,
+        `Removed ${removed.length} legacy free-pi agent/skill file(s); OpenCode now owns them`,
+        removed,
       );
     }
   } catch (error) {
-    log.warn("Could not install the free-pi subagents", error);
-  }
-  // OpenCode's own skill loader reads `skills/free-pi/SKILL.md`. Install the
-  // file first so the skill has a real path, supporting files and permissions
-  // like any other native skill; the transform below only fills the gap when
-  // the config directory is not writable.
-  try {
-    const skill = await installFreePiSkill();
-    if (skill.changed) {
-      await ctx.skill.reload();
-      log.info("Installed the native free-pi skill");
-    }
-    if (skill.skipped) {
-      log.warn(
-        "Left the user-owned free-pi skill file untouched",
-        freePiSkillPath(openCodeConfigDir()),
-      );
-    }
-  } catch (error) {
-    log.warn("Could not install the free-pi skill file", error);
-  }
-  try {
-    nativeRegistrations.push(
-      await ctx.skill.transform((editor) => {
-        if (editor.get(FREE_PI_SKILL_ID)) return;
-        editor.add({
-          id: FREE_PI_SKILL_ID,
-          name: FREE_PI_SKILL_NAME,
-          description: FREE_PI_SKILL_DESCRIPTION,
-          path: freePiSkillPath(openCodeConfigDir()),
-          content: FREE_PI_SKILL,
-        } as any);
-      }),
-    );
-  } catch (error) {
-    log.warn("Could not register the free-pi skill", error);
+    log.warn("Could not remove the legacy free-pi agent/skill files", error);
   }
 
   const [catalogResult, registryResult, quotaResult] = await Promise.all([
@@ -287,17 +203,12 @@ async function setup(ctx: Plugin.Context): Promise<() => Promise<void>> {
   });
 
   const registrations = await registerSessionHooks(ctx, deps);
-  registrations.push(...nativeRegistrations);
   const tools: Array<{
     name: string;
     register: () => Promise<{ dispose: () => Promise<void> }>;
   }> = [
     { name: "look_at_image", register: () => registerVisionTool(ctx, deps) },
     { name: "free_pi_usage", register: () => registerUsageTool(ctx, deps) },
-    {
-      name: "free_pi_subagent_read",
-      register: () => registerSubagentTool(ctx, deps),
-    },
     { name: "web", register: () => registerWebTools(ctx, deps) },
     { name: "generate_image", register: () => registerGenerateImageTool(ctx, deps) },
   ];
