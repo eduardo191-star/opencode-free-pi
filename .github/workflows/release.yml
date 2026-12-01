@@ -105,28 +105,35 @@ jobs:
           # `latest` immediately, but the tarball can take minutes to replicate
           # to the CDN. Update clients that resolve `@latest` then hit
           # `404 Not Found - .../<name>-<version>.tgz` and fail to install. The
-          # tag is moved below only once the tarball actually resolves.
+          # tag is moved below only once the registry actually serves the new
+          # version.
           npm publish "$TARBALL" --access public --tag next
 
-          ENCODED=$(node -p "'$NAME'.split('/').join('%2F')")
-          URL="https://registry.npmjs.org/$ENCODED/-/$(node -p "'$NAME'.split('/').pop()")-$VERSION.tgz"
-          echo "Waiting for $URL"
+          # Wait for the version to appear in the registry metadata, not for
+          # the tarball blob. The blob URL is served by a CDN that caches the
+          # initial 404 for minutes — far longer than any poll window — so
+          # polling it always timed out (every release since this gate was
+          # added failed here even though the publish had succeeded). The
+          # packument is the authoritative, cache-controlled source install
+          # clients resolve first, and it lists the new version within
+          # seconds of `npm publish` (verified against this package while its
+          # blob URL still returned 404).
+          echo "Waiting for $NAME@$VERSION in the registry metadata"
           READY=0
           for attempt in $(seq 1 40); do
-            CODE=$(curl -s -o /dev/null -w "%{http_code}" -L "$URL" || true)
-            if [ "$CODE" = "200" ]; then
-              echo "tarball available after $attempt check(s)"
+            if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+              echo "version available after $attempt check(s)"
               READY=1
               break
             fi
             sleep 5
           done
           if [ "$READY" != "1" ]; then
-            echo "::error::tarball for $VERSION never resolved; leaving 'latest' untouched"
+            echo "::error::$NAME@$VERSION never appeared in the registry metadata; leaving 'latest' untouched"
             exit 1
           fi
 
-          # The blob exists now, so `latest` can point at it safely.
+          # The version is resolvable now, so `latest` can point at it safely.
           npm dist-tag add "$NAME@$VERSION" latest
 
           git add package.json package-lock.json dist
