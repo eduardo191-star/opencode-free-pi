@@ -14,8 +14,13 @@
  * compaction.
  */
 import type { Deps } from "../deps.js";
-/** A request below this many tokens cannot exhaust a 200k window on its own. */
-export declare const SPURIOUS_OVERFLOW_TOKENS = 60000;
+/**
+ * A request smaller than this share of the model's window cannot be a real
+ * overflow: the gateway has accepted prompts up to the window for that model,
+ * so a rejection well below it is a provider failure and compacting again
+ * cannot help.
+ */
+export declare const SPURIOUS_OVERFLOW_SHARE = 0.75;
 export declare const SPURIOUS_OVERFLOW_MESSAGE: string;
 export type RequestProfile = {
     /** Approximate token count of the whole body. */

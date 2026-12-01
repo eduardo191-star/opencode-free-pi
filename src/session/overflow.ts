@@ -16,8 +16,13 @@
 
 import type { Deps } from "../deps.js";
 
-/** A request below this many tokens cannot exhaust a 200k window on its own. */
-export const SPURIOUS_OVERFLOW_TOKENS = 60_000;
+/**
+ * A request smaller than this share of the model's window cannot be a real
+ * overflow: the gateway has accepted prompts up to the window for that model,
+ * so a rejection well below it is a provider failure and compacting again
+ * cannot help.
+ */
+export const SPURIOUS_OVERFLOW_SHARE = 0.75;
 
 /** Spurious rejections closer together than this belong to the same incident. */
 const STORM_WINDOW_MS = 10 * 60_000;

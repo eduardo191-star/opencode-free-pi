@@ -110,7 +110,6 @@ export const CONCURRENT_RETRY_MAX_DELAY_MS = 15_000;
 /** Tool outcome headers emitted by the free-pi provider CLI. */
 export const TOOL_META_HEADER = "x-freepi-tool-meta";
 export const TOOL_ERRORS_HEADER = "x-freepi-tool-errors";
-export const COMPACTED_HEADER = "x-freepi-compacted";
 export const TOOL_META_BUDGET = 1_500;
 export const TOOL_ID_LIMIT = 50;
 

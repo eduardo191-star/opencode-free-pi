@@ -118,6 +118,5 @@ function headerTrace(headers) {
         xAdUserStart: adUserStart,
         xSubagent: headers.get("x-freepi-subagent") ?? "",
         xToolMeta: headers.get("x-freepi-tool-meta") ?? "",
-        xCompacted: headers.get("x-freepi-compacted") ?? "",
     };
 }

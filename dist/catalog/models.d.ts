@@ -23,7 +23,7 @@ export declare function isReasoningEffort(value: unknown): value is string;
 /**
  * The effort sent when no variant is selected. `false` leaves the gateway's
  * own default untouched; otherwise the catalog's supported levels win over
- * `medium`, so a model that only accepts `low`/`high` never gets an effort it
+ * `high`, so a model that only accepts `low`/`high` never gets an effort it
  * would reject.
  */
 export declare function preferredReasoningEffort(options: ReasoningOption[] | undefined, configured?: string | false): string | undefined;

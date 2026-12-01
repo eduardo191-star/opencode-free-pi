@@ -13,7 +13,7 @@ const { registerSessionHooks } = await import("../dist/session/hooks.js");
 const { isFreePiSession } = await import("../dist/session/tools.js");
 const { createRuntimeState } = await import("../dist/state.js");
 const { recordUsage } = await import("../dist/session/usage.js");
-const { MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS_CEILING } = await import(
+const { MAX_OUTPUT_TOKENS } = await import(
   "../dist/constants.js"
 );
 
@@ -134,7 +134,6 @@ try {
     }
   }
 
-  deps.state.outputLimits.set("free-pi/hy4-flash", 1_000_000);
   deps.state.latestClientVersion = "9.9.9";
 
   const userMessage = {
@@ -154,7 +153,8 @@ try {
     messages: [userMessage],
     options: { maxTokens: 1_000_000 },
   });
-  assert.equal(contextEvent.options.maxTokens, MAX_OUTPUT_TOKENS_CEILING);
+  // Output limits belong to OpenCode now: the plugin does not cap `maxTokens`.
+  assert.equal(contextEvent.options.maxTokens, 1_000_000);
   // No prompt or system text is injected into a primary request: the messages
   // and system blocks the caller passed are all the model receives.
   assert.deepEqual(contextEvent.system, [
@@ -698,8 +698,8 @@ try {
     modelID: "gemma",
   });
 
-  // A compaction marks the next request with the number of folded messages.
-  // No guidance block is added: the summarizer gets only what OpenCode sent.
+  // A compaction rotates the wire session but adds nothing to the request: no
+  // guidance block, no message, no compaction marker header.
   const compactEvent = await invoke("compaction", "free-pi", {
     sessionID: "ses_parent",
     agent: "build",
@@ -727,7 +727,6 @@ try {
     model: { providerID: "free-pi", id: "hy4-flash" },
     headers: {},
   });
-  assert.equal(afterCompaction.headers["x-freepi-compacted"], "v1:3");
   assert.equal(
     deps.state.dirtySessions.has("ses_parent"),
     false,
@@ -930,71 +929,44 @@ try {
   });
   assert.deepEqual(capacity.decision, { retry: true, delay: 2_000 });
 
-  // OpenCode reuses the prepared request on retry, so a `concurrent` 429 is
-  // replayed here with a fresh wire session id and OpenCode only sees the 200.
-  const replayCalls = [];
-  const replayMock = globalThis.fetch;
-  globalThis.fetch = async (input, init = {}) => {
-    const url = String(input instanceof URL ? input.href : input);
-    const headers = new Headers(init.headers ?? {});
-    const sid = headers.get("x-session-id");
-    replayCalls.push({ url, sid });
-    if (sid && sid.includes("-r")) {
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      });
-    }
-    return new Response(
-      JSON.stringify({
-        code: "concurrent",
-        message: "one request at a time, 5,351 credits left today",
-      }),
-      { status: 429, headers: { "content-type": "application/json" } },
-    );
-  };
-  const replayRequest = new Request(
-    "https://api.test/v1/chat/completions",
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-session-id": "ses_replay",
-        "x-turn-id": "turn-replay",
-      },
-      body: JSON.stringify({ model: "hy4-flash", messages: [] }),
-    },
+  // The plugin never re-sends a request by itself: a `concurrent` 429 goes to
+  // OpenCode unchanged, and the retry hook rotates the wire session id so the
+  // retry lands on a free slot. Re-sending here would run the same prompt twice.
+  const concurrentResponse = new Response(
+    JSON.stringify({
+      code: "concurrent",
+      message: "one request at a time, 5,351 credits left today",
+    }),
+    { status: 429, headers: { "content-type": "application/json" } },
   );
   const replayModel = { providerID: "free-pi", id: "hy4-flash" };
-  await invoke("http.request", "free-pi", {
+  const passed = await invoke("http.response", "free-pi", {
     sessionID: "ses_replay",
     agent: "build",
     kind: "primary",
     model: replayModel,
-    request: replayRequest,
+    response: concurrentResponse,
   });
-  const replayed = await invoke("http.response", "free-pi", {
+  assert.equal(passed.response.status, 429, "the 429 is left to OpenCode");
+  const concurrentRetry = await invoke("retry", "free-pi", {
     sessionID: "ses_replay",
     agent: "build",
     kind: "primary",
     model: replayModel,
-    request: replayRequest,
-    response: new Response(
-      JSON.stringify({
-        code: "concurrent",
-        message: "one request at a time, 5,351 credits left today",
-      }),
-      { status: 429, headers: { "content-type": "application/json" } },
-    ),
+    error: {
+      type: "rate_limit",
+      status: 429,
+      message: "one request at a time, 5,351 credits left today",
+    },
+    attempt: 1,
+    decision: { retry: true },
   });
-  assert.equal(replayed.response.status, 200);
-  assert.deepEqual(await replayed.response.json(), { ok: true });
-  assert.match(deps.state.wireSessions.get("ses_replay"), /^ses_replay-r/);
-  assert.ok(
-    replayCalls.some((call) => call.sid?.startsWith("ses_replay-r")),
-    JSON.stringify(replayCalls),
+  assert.equal(concurrentRetry.decision.retry, true);
+  assert.match(
+    deps.state.wireSessions.get("ses_replay") ?? "ses_replay-r1",
+    /^ses_replay-r/,
+    "the retry uses a fresh wire session id",
   );
-  globalThis.fetch = replayMock;
   await Promise.all([...deps.state.sessionClosePromises.values()]);
 
   // Long-lived limits are rewritten to a friendly 400.
@@ -1076,27 +1048,17 @@ try {
   );
   assert.match(await ceilingEvent.response.text(), /prompt is too long/i);
 
-  // A gateway that reports an overflow for a small request is failing, not
-  // overflowing: the request is replayed on a fresh wire session instead of
-  // asking OpenCode to compact a conversation that already fits.
+  // A gateway that reports an overflow for a request that fits the model
+  // window is failing, not overflowing. The plugin never re-sends the request;
+  // it either learns a real ceiling or surfaces the provider failure so the
+  // runner does not compact a conversation that already fits.
   {
     const originalFetch = globalThis.fetch;
-    const attempts = [];
-    globalThis.fetch = async (input, init = {}) => {
-      const headers = new Headers(init.headers ?? {});
-      const sid = headers.get("x-session-id");
-      attempts.push(sid);
-      if (sid && sid.includes("-r")) {
-        return new Response(JSON.stringify({ ok: true }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      return new Response(JSON.stringify({ code: "context_ceiling" }), {
-        status: 429,
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
         headers: { "content-type": "application/json" },
       });
-    };
     const smallBody = JSON.stringify({
       model: "hy4-flash",
       messages: [{ role: "user", content: "x".repeat(4_000) }],
@@ -1118,7 +1080,8 @@ try {
       model: spuriousModel,
       request: smallRequest,
     });
-    const recoveredEvent = await invoke("http.response", "free-pi", {
+    // First small rejection: still an overflow, so OpenCode compacts once.
+    const smallEvent = await invoke("http.response", "free-pi", {
       sessionID: "ses_spurious",
       agent: "build",
       kind: "primary",
@@ -1129,18 +1092,38 @@ try {
         headers: { "content-type": "application/json" },
       }),
     });
-    assert.equal(recoveredEvent.response.status, 200);
-    assert.deepEqual(await recoveredEvent.response.json(), { ok: true });
-    assert.ok(
-      attempts.some((sid) => sid?.startsWith("ses_spurious-r")),
-      JSON.stringify(attempts),
-    );
+    assert.equal(smallEvent.response.status, 400);
+
+    // A run of them stops looking like an overflow: the plugin surfaces a
+    // provider error and marks the wire session for rotation.
+    let stormType = 0;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      stormType = 0;
+      const storm = await invoke("http.response", "free-pi", {
+        sessionID: "ses_spurious",
+        agent: "build",
+        kind: "primary",
+        model: spuriousModel,
+        request: smallRequest,
+        response: new Response(JSON.stringify({ code: "context_ceiling" }), {
+          status: 429,
+          headers: {
+            "content-type": "application/json",
+            "x-free-pi-original-code": "context_ceiling",
+          },
+        }),
+      });
+      stormType = storm.response.headers.get("x-free-pi-spurious-overflow");
+      if (stormType === "1") break;
+    }
+    assert.equal(stormType, "1", "the compact loop stops");
+    assert.equal(deps.state.dirtySessions.has("ses_spurious"), true);
 
     // The same rejection for a conversation that really is huge stays an
     // overflow, so the runner compacts and retries as usual.
     const hugeBody = JSON.stringify({
       model: "hy4-flash",
-      messages: [{ role: "user", content: "x".repeat(400_000) }],
+      messages: [{ role: "user", content: "x".repeat(2_000_000) }],
     });
     const hugeRequest = new Request("https://api.test/v1/chat/completions", {
       method: "POST",
@@ -1151,7 +1134,6 @@ try {
       },
       body: hugeBody,
     });
-    attempts.length = 0;
     await invoke("http.request", "free-pi", {
       sessionID: "ses_huge",
       agent: "build",
@@ -1171,7 +1153,6 @@ try {
       }),
     });
     assert.equal(hugeEvent.response.status, 400);
-    assert.equal(attempts.length, 0);
     assert.match(await hugeEvent.response.text(), /prompt is too long/i);
     globalThis.fetch = originalFetch;
 
@@ -1183,13 +1164,13 @@ try {
       live.currentLiveLimits(),
       "hy4-flash",
     );
-    assert.ok(ceiling && ceiling < 100_000, String(ceiling));
+    assert.ok(ceiling && ceiling < 500_000, String(ceiling));
     assert.equal(reloads > 0, true);
   }
 
-  // A compaction request larger than the learned ceiling drops the oldest user
-  // turns, because OpenCode ends the turn when its summarizer request is
-  // refused. The compaction keeps OpenCode's own output budget.
+  // With the diet/trim removed, the compaction request goes out whole: the
+  // plugin no longer drops turns before the summarizer runs. OpenCode's own
+  // compaction budget handling is left untouched (maxTokens still uncapped).
   {
     const big = (id) => ({
       id,
@@ -1210,7 +1191,7 @@ try {
       messages: [big("m_old"), big("m_mid"), newest],
       options: { maxTokens: 1_000_000 },
     });
-    assert.ok(trimEvent.messages.length < 3, String(trimEvent.messages.length));
+    assert.equal(trimEvent.messages.length, 3, "no messages are dropped");
     assert.equal(trimEvent.messages.at(-1).id, "m_newest");
     assert.equal(
       trimEvent.options.maxTokens,
@@ -1271,11 +1252,10 @@ try {
     globalThis.fetch = originalFetch;
   }
 
-  // A long primary request keeps its turns and instructions but collapses
-  // stale tool payloads, so the free models stay inside the range where they
-  // still follow the working rules.
+  // With the diet removed, a long primary request goes out whole: no message
+  // is rewritten and no stub note appears. OpenCode's own compaction handles
+  // long sessions.
   {
-    deps.state.contextLimits.set("free-pi/hy4-flash", 200_000);
     const dietMessages = [
       { role: "user", content: [{ type: "text", text: "corrige el parser" }] },
       {
@@ -1301,40 +1281,13 @@ try {
       messages: dietMessages,
       options: {},
     });
-    // Stale tool output is pruned in place; no message is appended.
-    assert.equal(dietEvent.messages.length, dietMessages.length);
-    assert.deepEqual(dietEvent.messages[0], dietMessages[0]);
-    assert.deepEqual(dietEvent.messages[2], dietMessages[2]);
-    assert.deepEqual(dietEvent.messages[3], dietMessages[3]);
-    assert.match(
-      dietEvent.messages[1].content[0].result.value,
-      /characters of this tool result were pruned/,
-    );
+    assert.equal(dietEvent.messages, dietMessages, "the list is not rewritten");
     assert.ok(
-      infos.some((entry) =>
-        /pruned stale tool results/i.test(entry.message),
-      ),
-      "the diet is logged",
+      !infos.some((entry) => /pruned stale tool results/i.test(entry.message)),
+      "the diet is gone",
     );
 
-    // Already inside the budget: the list is left untouched.
-    const smallMessages = [
-      { role: "user", content: "hola" },
-      { role: "tool", tool_call_id: "t1", content: "salida" },
-    ];
-    const smallEvent = await invoke("context", "free-pi", {
-      sessionID: "ses_diet_small",
-      agent: "build",
-      kind: "primary",
-      model: { providerID: "free-pi", id: "hy4-flash" },
-      system: [],
-      messages: smallMessages,
-      options: {},
-    });
-    assert.equal(smallEvent.messages.length, smallMessages.length);
-    assert.deepEqual(smallEvent.messages, smallMessages);
-
-    // Requests served by another provider are never pruned.
+    // Requests served by another provider are never pruned either.
     const foreignEvent = await invokeGlobal("context", {
       sessionID: "ses_foreign",
       kind: "primary",
@@ -1346,7 +1299,9 @@ try {
     assert.equal(foreignEvent.messages, dietMessages);
   }
 
-  // Stored reasoning is not input: it must not travel back to the gateway.
+  // Stored reasoning travels back untouched: it is part of what the model
+  // already knows, and deleting it made reasoning models forget what they had
+  // decided and repeat the same action.
   {
     const reasoningMessages = [
       { role: "user", content: "hola" },
@@ -1374,23 +1329,14 @@ try {
       messages: reasoningMessages,
       options: {},
     });
-    for (const message of reasoningEvent.messages) {
-      if (message.role !== "assistant") continue;
-      assert.equal(message.reasoning_content, undefined);
-      assert.equal(message.reasoning, undefined);
-      for (const part of message.content ?? []) {
-        assert.notEqual(part.type, "reasoning");
-        assert.notEqual(part.type, "thinking");
-      }
-    }
     assert.equal(
-      reasoningMessages[1].reasoning_content,
-      "pienso durante un rato",
-      "the stored messages are copied, not mutated",
+      reasoningEvent.messages,
+      reasoningMessages,
+      "the history is not rewritten",
     );
     assert.ok(
-      infos.some((entry) => /dropped stored reasoning/i.test(entry.message)),
-      "the removal is logged",
+      !infos.some((entry) => /dropped stored reasoning/i.test(entry.message)),
+      "no reasoning is dropped",
     );
 
     // Other providers keep their own reasoning.

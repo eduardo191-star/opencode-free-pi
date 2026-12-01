@@ -4,9 +4,8 @@
  *
  * - `x-freepi-tool-meta: v1:<id>~<ms>~<exit>~<truncated>,...`
  * - `x-freepi-tool-errors: v1:<ids>` (`v1x:` once old IDs were evicted)
- * - `x-freepi-compacted: v1:<dropped messages>` on the request after compaction
  */
-import { COMPACTED_HEADER, DEFENSE_PROVIDER_ID, PROVIDER_ID, TOOL_ERRORS_HEADER, TOOL_ID_LIMIT, TOOL_META_BUDGET, TOOL_META_HEADER, } from "../constants.js";
+import { DEFENSE_PROVIDER_ID, PROVIDER_ID, TOOL_ERRORS_HEADER, TOOL_ID_LIMIT, TOOL_META_BUDGET, TOOL_META_HEADER, } from "../constants.js";
 import { trimMap } from "../utils/async.js";
 const ID_PATTERN = /^[\w.:-]{1,100}$/;
 const MAX_ENTRY_LENGTH = 150;
@@ -47,7 +46,6 @@ function statsFor(deps, sessionID) {
             failed: [],
             evicted: false,
             started: new Map(),
-            compacted: 0,
         };
         trimMap(deps.state.toolStats, 200);
         deps.state.toolStats.set(sessionID, stats);
@@ -104,25 +102,12 @@ export function recordToolEnd(deps, sessionID, end) {
     stats.failed.shift();
     stats.evicted = true;
 }
-export function recordCompaction(deps, sessionID, droppedMessages) {
-    if (!isFreePiSession(deps, sessionID) || droppedMessages <= 0)
-        return;
-    const stats = statsFor(deps, sessionID);
-    stats.compacted += droppedMessages;
-}
-/**
- * Headers for the outgoing request. `consumeCompacted` is false for the
- * compaction request itself so the marker lands on the request that follows.
- */
-export function toolHeaders(deps, sessionID, consumeCompacted) {
+/** Headers for the outgoing request, describing the tools this turn ran. */
+export function toolHeaders(deps, sessionID) {
     const stats = deps.state.toolStats.get(sessionID);
     const headers = {};
     if (stats?.meta.length) {
         headers[TOOL_META_HEADER] = `v1:${stats.meta.join(",")}`;
-    }
-    if (stats && consumeCompacted && stats.compacted > 0) {
-        headers[COMPACTED_HEADER] = `v1:${stats.compacted}`;
-        stats.compacted = 0;
     }
     headers[TOOL_ERRORS_HEADER] = `${stats?.evicted ? "v1x" : "v1"}:${(stats?.failed ?? []).join(",")}`;
     return headers;

@@ -137,6 +137,5 @@ function headerTrace(headers: Headers | undefined): Record<string, unknown> {
     xAdUserStart: adUserStart,
     xSubagent: headers.get("x-freepi-subagent") ?? "",
     xToolMeta: headers.get("x-freepi-tool-meta") ?? "",
-    xCompacted: headers.get("x-freepi-compacted") ?? "",
   };
 }

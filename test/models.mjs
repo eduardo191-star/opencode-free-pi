@@ -68,8 +68,9 @@ assert.deepEqual(free.reasoning_options, [
     values: ["none", "minimal", "low", "medium", "high", "max"],
   },
 ]);
-// The CLI's levels are always advertised and `medium` is the default; leaving
-// the effort unset made free models answer before thinking.
+// The CLI's levels are always advertised; the default effort is the highest
+// level the model's own catalog lists (`high` here), or the plugin default
+// `max` when the catalog lists none — `max` is the level that thinks longest.
 assert.deepEqual(free.settings, { reasoningEffort: "high" });
 assert.equal(free.enabled, true);
 
@@ -230,17 +231,22 @@ assert.deepEqual(
 // Without catalog options the same CLI set applies.
 assert.deepEqual(modelVariants(undefined, 8_192), cliLevels);
 
-// The default effort is `medium` for every model, because an unset effort made
-// the free models skip planning altogether. Budget-style catalogs use `high`.
+// The default effort is `max` for every model, because an unset effort made
+// the free models skip planning altogether. Budget-style catalogs use `high`
+// (the closest level to an explicit budget).
 const { preferredReasoningEffort, isReasoningEffort } = await import(
   "../dist/catalog/models.js"
 );
-assert.equal(preferredReasoningEffort(undefined), "high");
+assert.equal(preferredReasoningEffort(undefined), "max");
 assert.equal(
   preferredReasoningEffort([{ type: "effort", values: ["low", "high"] }]),
   "high",
 );
-assert.equal(preferredReasoningEffort([{ type: "toggle" }]), "high");
+assert.equal(
+  preferredReasoningEffort([{ type: "effort", values: ["low", "max"] }]),
+  "max",
+);
+assert.equal(preferredReasoningEffort([{ type: "toggle" }]), "max");
 assert.equal(
   preferredReasoningEffort([{ type: "budget_tokens", min: 1, max: 2 }]),
   "high",

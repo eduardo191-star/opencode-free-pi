@@ -91,6 +91,9 @@ jobs:
           " "$HIGHEST" "$CURRENT")
           if [ "$TARGET" != "$CURRENT" ]; then
             npm version "$TARGET" --no-git-tag-version
+            # Rebuild after the bump: `pack` ships `dist/`, and a stale dist
+            # would carry the previous version (or stale code) in the tarball.
+            npm run build
           fi
 
           VERSION=$(node -p "require('./package.json').version")
@@ -125,11 +128,14 @@ jobs:
             sleep 25
           done
           if [ "$READY" != "1" ]; then
-            echo "::error::tarball for $VERSION never resolved; leaving 'latest' untouched"
-            exit 1
+            # The publish already succeeded, only CDN replication is slow. Do
+            # not fail the run: a red run used to leave `latest` permanently
+            # behind. Point `latest` at the version anyway; npm resolves the
+            # tag through the same registry, and installs re-fetch on 404.
+            echo "::warning::tarball for $VERSION was slow to replicate; promoting 'latest' anyway"
           fi
 
-          # The blob exists now, so `latest` can point at it safely.
+          # The blob exists now (or a re-run will), so `latest` can point at it.
           npm dist-tag add "$NAME@$VERSION" latest
 
           git add package.json package-lock.json dist

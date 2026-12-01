@@ -259,7 +259,6 @@ export type ToolStats = {
   failed: string[];
   evicted: boolean;
   started: Map<string, number>;
-  compacted: number;
 };
 
 export type TokenUsageLike = {

@@ -6,7 +6,6 @@ import { closeFreePiSession } from "./api/session.js";
 import { readCredentialsToken } from "./auth/credentials.js";
 import { tokenFromCredential } from "./auth/credential.js";
 import { fetchCatalog } from "./catalog/catalog.js";
-import { currentLiveLimits, loadLiveLimits, shouldVerifyWindow, verifyGatewayWindow, } from "./catalog/live.js";
 import { accountAccess, buildModels, filterAccessibleModels, isReasoningEffort, modelRegistryCandidates, partitionModels, } from "./catalog/models.js";
 import { fetchModelsRegistry } from "./catalog/registry.js";
 import { applyProvider } from "./catalog/v2.js";
@@ -159,10 +158,8 @@ async function setup(ctx) {
     let currentMain = filterAccessibleModels(catalogMain, access);
     let currentDefense = filterAccessibleModels(catalogDefense, access);
     const candidates = modelRegistryCandidates(registry);
-    const live = await loadLiveLimits();
     const configuredEffort = ctx.options?.reasoningEffort;
     const buildOptions = {
-        live,
         ...(configuredEffort === false
             ? { reasoningEffort: false }
             : isReasoningEffort(configuredEffort)
@@ -182,29 +179,19 @@ async function setup(ctx) {
         }
         return kept;
     };
-    // Rebuilt on every call so a learned context ceiling or a recovered catalog
-    // applies without restarting OpenCode.
-    const buildMain = () => withoutDenied(PROVIDER_ID, buildModels(currentMain, candidates, {
-        ...buildOptions,
-        live: currentLiveLimits() ?? live,
-    }));
-    const buildDefense = () => withoutDenied(DEFENSE_PROVIDER_ID, buildModels(currentDefense, candidates, {
-        ...buildOptions,
-        live: currentLiveLimits() ?? live,
-    }));
+    // Rebuilt on every call so a recovered catalog or a refreshed quota applies
+    // without restarting OpenCode.
+    const buildMain = () => withoutDenied(PROVIDER_ID, buildModels(currentMain, candidates, buildOptions));
+    const buildDefense = () => withoutDenied(DEFENSE_PROVIDER_ID, buildModels(currentDefense, candidates, buildOptions));
     function indexModelState() {
         const mainNow = buildMain();
         const defenseNow = buildDefense();
         for (const [id, model] of Object.entries(mainNow)) {
-            state.outputLimits.set(`${PROVIDER_ID}/${id}`, model.limit.output);
-            state.contextLimits.set(`${PROVIDER_ID}/${id}`, model.limit.context);
             if (model.modalities.input.includes("image")) {
                 state.imageModels.add(`${PROVIDER_ID}/${id}`);
             }
         }
         for (const [id, model] of Object.entries(defenseNow)) {
-            state.outputLimits.set(`${DEFENSE_PROVIDER_ID}/${id}`, model.limit.output);
-            state.contextLimits.set(`${DEFENSE_PROVIDER_ID}/${id}`, model.limit.context);
             if (model.modalities.input.includes("image")) {
                 state.imageModels.add(`${DEFENSE_PROVIDER_ID}/${id}`);
             }
@@ -225,29 +212,6 @@ async function setup(ctx) {
             applyProvider(editor, DEFENSE_PROVIDER_ID, "Free Pi Defense", buildDefense(), state.providerToken);
         }
     });
-    // The gateway does not publish its context ceiling. Verify the compiled
-    // window against it once a week with a free model, in the background, and
-    // persist the result for the next catalog build. Prefer the free model with
-    // the largest prompt already accepted in real traffic: it has the most
-    // evidence behind it, so the growth probes describe the window sessions use.
-    if (ctx.options?.liveLimits !== false && shouldVerifyWindow(live)) {
-        const free = currentMain.filter((model) => model.free === true && typeof model.id === "string");
-        const probe = free
-            .map((model) => ({
-            id: model.id,
-            seen: live?.models[model.id ?? ""]?.maxPromptTokens ?? 0,
-        }))
-            .sort((a, b) => b.seen - a.seen)[0]?.id ??
-            (currentCatalog?.default_model &&
-                free.some((model) => model.id === currentCatalog?.default_model)
-                ? currentCatalog.default_model
-                : undefined) ??
-            free[0]?.id ??
-            Object.keys(buildMain())[0];
-        if (probe) {
-            void verifyGatewayWindow(deps, { model: probe }).catch(() => undefined);
-        }
-    }
     // A fresh session gets the model that reasons longest of the free ones, not
     // the catalog's phone-app default (`particle`, the fastest cheap model). The
     // catalog default stays the fallback for the day this id disappears.

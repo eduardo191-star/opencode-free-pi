@@ -233,7 +233,7 @@ export function isReasoningEffort(value: unknown): value is string {
 /**
  * The effort sent when no variant is selected. `false` leaves the gateway's
  * own default untouched; otherwise the catalog's supported levels win over
- * `medium`, so a model that only accepts `low`/`high` never gets an effort it
+ * `high`, so a model that only accepts `low`/`high` never gets an effort it
  * would reject.
  */
 export function preferredReasoningEffort(
@@ -243,9 +243,26 @@ export function preferredReasoningEffort(
   if (configured === false) return undefined;
   if (configured) return configured;
   // The provider CLI's levels are the source of truth: models.dev often lists
-  // only a subset, but the gateway accepts the CLI set. `medium` is the sane
-  // middle ground between the CLI's off default and burning tokens on `high`.
+  // only a subset, but the gateway accepts the CLI set. A catalog that lists
+  // explicit effort options gets the highest one it lists (a budget-style
+  // catalog maps to `high`, the closest explicit level to a token budget);
+  // everything else gets the plugin default (`max`), which thinks longest.
   if (options?.some((option) => option.type === "budget_tokens")) return "high";
+  const listed = options
+    ?.flatMap((option) =>
+      option.type === "effort" && Array.isArray(option.values) ? option.values : [],
+    )
+    .filter((value) => (REASONING_EFFORTS as readonly string[]).includes(value));
+  if (listed && listed.length > 0) {
+    return listed.reduce(
+      (best, value) =>
+        (REASONING_EFFORTS as readonly string[]).indexOf(value) >
+        (REASONING_EFFORTS as readonly string[]).indexOf(best)
+          ? value
+          : best,
+      listed[0]!,
+    );
+  }
   return DEFAULT_REASONING_EFFORT;
 }
 

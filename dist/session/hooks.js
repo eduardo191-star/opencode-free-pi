@@ -2,19 +2,19 @@
 import { ensureAdImpression } from "../ads/impression.js";
 import { resolveAdTurn } from "../ads/resolve.js";
 import { resolveToken } from "../auth/token.js";
-import { AD_CONTEXT_HEADER, AD_CONTEXT_OPT_OUT, CONCURRENT_RETRY_BASE_MS, CONCURRENT_RETRY_MAX, CONCURRENT_RETRY_MAX_DELAY_MS, DEFENSE_PROVIDER_ID, MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS_CEILING, PROVIDER_ID, RETRY_BASE_DELAY_MS, RETRY_MAX_DELAY_MS, RETRY_MAX_RETRIES, SUBAGENT_HEADER, TRANSPORT_RETRY_BASE_MS, TRANSPORT_RETRY_MAX, TRANSPORT_RETRY_MAX_DELAY_MS, } from "../constants.js";
-import { noteRejectedPrompt, } from "../catalog/live.js";
+import { AD_CONTEXT_HEADER, AD_CONTEXT_OPT_OUT, CONCURRENT_RETRY_BASE_MS, CONCURRENT_RETRY_MAX, CONCURRENT_RETRY_MAX_DELAY_MS, CONTEXT_WINDOW, DEFENSE_PROVIDER_ID, PROVIDER_ID, RETRY_BASE_DELAY_MS, RETRY_MAX_DELAY_MS, RETRY_MAX_RETRIES, SUBAGENT_HEADER, TRANSPORT_RETRY_BASE_MS, TRANSPORT_RETRY_MAX, TRANSPORT_RETRY_MAX_DELAY_MS, } from "../constants.js";
+import { currentLiveLimits, noteRejectedPrompt } from "../catalog/live.js";
 import { closeFreePiSession } from "../api/session.js";
 import { rewriteContextOverflowResponse, rewriteLimitResponse, } from "../errors/limit.js";
 import { parseFreePiError } from "../errors/parse.js";
 import { trimMap } from "../utils/async.js";
 import { watchFreePiNotice } from "./notices.js";
-import { clearSpuriousOverflows, noteSpuriousOverflow, overflowingSpuriously, spuriousOverflowResponse, } from "./overflow.js";
-import { rememberReplayBody, replayConcurrentResponse, replaySpuriousOverflow, } from "./replay.js";
+import { noteSpuriousOverflow, overflowingSpuriously, profileRequest, SPURIOUS_OVERFLOW_SHARE, spuriousOverflowResponse, } from "./overflow.js";
+import { rememberReplayBody, storedBody } from "./replay.js";
 import { localTitle } from "./title.js";
 import { rememberFreePiSession } from "./track.js";
 import { hydrateWireSessionID, markWireSessionDirty, rotateWireSessionID, takeWireSessionDirty, wireSessionID, } from "./wire.js";
-import { FREE_PI_TOOL_NAMES, isFreePiSession, recordCompaction, recordToolEnd, recordToolStart, toolHeaders, } from "./tools.js";
+import { FREE_PI_TOOL_NAMES, isFreePiSession, recordToolEnd, recordToolStart, toolHeaders, } from "./tools.js";
 import { rememberTrackedModel } from "./usage.js";
 const PENDING_LIMIT = 400;
 /** Each agent gets its own ad turn, so a subagent never reuses the parent's. */
@@ -28,60 +28,6 @@ function rememberPending(deps, key, turn) {
     trimMap(deps.state.pendingAdTurns, PENDING_LIMIT);
     deps.state.pendingAdTurns.set(key, turn);
 }
-/**
- * Drops the reasoning OpenCode stores and echoes back inside assistant
- * messages.
- *
- * The provider request carries it as `reasoning_content`, but it is not input:
- * the gateway billed it on some models (a measured glm-5.3-flash request went
- * from 27 to 188 prompt tokens with the same answer). Removing it keeps the
- * request identical in behavior and smaller in credits.
- */
-function stripAssistantReasoning(deps, event) {
-    const messages = event.messages;
-    if (!Array.isArray(messages) || messages.length === 0)
-        return;
-    let chars = 0;
-    let changed = false;
-    const next = messages.map((message) => {
-        if (!message || message.role !== "assistant")
-            return message;
-        let copy;
-        const ensureCopy = () => {
-            if (!copy)
-                copy = { ...message };
-            return copy;
-        };
-        for (const key of ["reasoning_content", "reasoning"]) {
-            if (!(key in message))
-                continue;
-            const value = message[key];
-            if (typeof value === "string")
-                chars += value.length;
-            ensureCopy();
-            delete copy[key];
-            changed = true;
-        }
-        if (Array.isArray(message.content)) {
-            const kept = message.content.filter((part) => part?.type !== "reasoning" && part?.type !== "thinking");
-            if (kept.length !== message.content.length) {
-                ensureCopy();
-                copy.content = kept;
-                changed = true;
-            }
-        }
-        return copy ?? message;
-    });
-    if (!changed)
-        return;
-    event.messages = next;
-    if (chars > 0) {
-        deps.log.info("free-pi dropped stored reasoning from the request", {
-            sessionID: event.sessionID,
-            chars,
-        });
-    }
-}
 /** Caps output tokens, applies the efficiency rule and derives the ad turn. */
 async function applyGeneration(deps, event, kind) {
     if (!isFreePiProvider(event.model?.providerID))
@@ -94,33 +40,19 @@ async function applyGeneration(deps, event, kind) {
         event.result = localTitle(event.messages);
         return;
     }
-    stripAssistantReasoning(deps, event);
+    // The title agent gets a local answer, so no free-pi request is made.
     const modelID = event.model?.id;
     // Remember the choice so a `model_requires_credits` failure can hide exactly
     // the model that was rejected instead of the whole provider.
     if (typeof event.sessionID === "string" && typeof modelID === "string") {
         deps.state.lastModelBySession.set(event.sessionID, `${event.model.providerID}/${modelID}`);
     }
-    const limit = deps.state.outputLimits.get(`${event.model.providerID}/${modelID}`);
-    // The compaction summary is the one response that must never be cut: a
-    // summary that reaches the output limit fails the whole compaction and the
-    // turn stops with nothing but the checkpoint. Leave OpenCode's own budget
-    // for it and only cap the answers the user reads.
-    const cap = Math.min(limit ?? MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS_CEILING);
-    if (event.options && kind !== "compaction") {
-        const current = event.options.maxTokens;
-        if (current === undefined || current > cap)
-            event.options.maxTokens = cap;
-    }
+    // Compaction is OpenCode's own: it decides when to summarize and what to
+    // keep, and the plugin does not measure, trim or rewrite the history. The
+    // only thing done here is rotating the wire session id for the request that
+    // follows, because the compaction request and the next turn overlap and the
+    // gateway holds one request slot per wire session.
     if (kind === "compaction") {
-        // OpenCode sends the messages it is folding into the summary, which is the
-        // same set pi reports through `session_before_compact`.
-        recordCompaction(deps, event.sessionID, Array.isArray(event.messages) ? event.messages.length : 0);
-        // The compaction request and the next turn overlap: the runner starts the
-        // next step while the gateway still holds this wire session's request slot,
-        // which costs a `429 concurrent` and a full replay every time. Rotating the
-        // id for the next request avoids that round trip without changing what the
-        // model receives (the whole compacted history goes out every time).
         markWireSessionDirty(deps, event.sessionID);
     }
     const agent = event.agent;
@@ -171,7 +103,7 @@ async function applyModelRequest(deps, event) {
     // an impression the user never sees.
     if (event.kind === "title")
         return;
-    Object.assign(event.headers, toolHeaders(deps, event.sessionID, event.kind !== "compaction"));
+    Object.assign(event.headers, toolHeaders(deps, event.sessionID));
     const pending = deps.state.pendingAdTurns.get(pendingKeyOf(event.sessionID, agent, event.kind));
     const turn = pending ??
         (await resolveAdTurn(deps, {
@@ -505,50 +437,50 @@ async function hookForProviders(ctx, name, callback, registrations) {
  * most intricate logic and it was buried mid-function.
  */
 async function handleProviderResponse(ctx, deps, event) {
-    // Recover a per-session `429 concurrent` before OpenCode sees it: the
-    // step's prepared request is reused on retry, so rotating the id in the
-    // retry hook is too late for the failed attempt.
-    const replayed = await replayConcurrentResponse(deps, event).catch(() => undefined);
-    const response = replayed ?? event.response;
+    const response = event.response;
     // Context overflow has to be handled first: a 429 context ceiling must
     // become a 400 overflow, not a friendly long-lived limit.
     const overflow = await rewriteContextOverflowResponse(response).catch(() => undefined);
     if (overflow) {
         const code = overflow.headers.get("x-free-pi-original-code") ?? "context_overflow";
         // A gateway failure can report "too long" for a request that fits the
-        // window. Compacting then loops, so retry on a fresh wire session
-        // first, and stop compacting once the session has seen a few.
-        const reviewed = await replaySpuriousOverflow(deps, event).catch(() => ({}));
-        // A rejection of a real prompt is the only free measurement of the
-        // gateway's ceiling. Attachments inflate the estimate and say nothing
-        // about the text window, so they are not learned from.
-        if (reviewed.spurious === false &&
-            typeof reviewed.tokens === "number" &&
-            reviewed.model &&
-            reviewed.hasMedia !== true) {
-            const learned = noteRejectedPrompt(deps, reviewed.model, reviewed.tokens);
+        // model's window; compacting then loops (summarize, retry, rejected
+        // again). The plugin never re-sends the request itself: it only
+        // classifies the failure.
+        const body = await storedBody(deps, event).catch(() => undefined);
+        const profile = body ? profileRequest(body) : undefined;
+        const tokens = profile?.tokens;
+        const limits = currentLiveLimits();
+        const window = (profile?.model
+            ? limits?.models[profile.model]?.maxPromptTokens
+            : undefined) ??
+            limits?.window?.tokens ??
+            CONTEXT_WINDOW;
+        // A rejection is real when the request is at least as large as the window
+        // the gateway has already accepted for this model; anything meaningfully
+        // smaller is a provider failure, not an overflow.
+        const fitsWindow = typeof tokens === "number" &&
+            tokens < window * SPURIOUS_OVERFLOW_SHARE;
+        if (typeof tokens === "number" &&
+            !fitsWindow &&
+            profile?.model &&
+            profile.hasMedia !== true) {
+            // A rejection of a real prompt is the only free measurement of the
+            // gateway's ceiling. Attachments inflate the estimate and say nothing
+            // about the text window, so they are not learned from.
+            const learned = noteRejectedPrompt(deps, profile.model, tokens);
             // Re-run the provider transform so this session's next compaction
             // already targets the smaller window; no restart needed.
             if (learned) {
                 void ctx.provider.reload().catch(() => undefined);
             }
         }
-        if (reviewed.response) {
-            clearSpuriousOverflows(deps, event.sessionID);
-            event.response = watchFreePiNotice(deps, reviewed.response);
-            return;
-        }
-        if (reviewed.spurious) {
+        else if (fitsWindow) {
             const count = noteSpuriousOverflow(deps, event.sessionID);
-            deps.log.info("free-pi rejected a request as too long that fits the model window", {
-                sessionID: event.sessionID,
-                code,
-                tokens: reviewed.tokens,
-                rejections: count,
-            });
+            deps.log.info("free-pi rejected a request as too long that fits the model window", { sessionID: event.sessionID, code, tokens, window, rejections: count });
             if (overflowingSpuriously(deps, event.sessionID)) {
                 markWireSessionDirty(deps, event.sessionID);
-                deps.log.warn("compact loop stopped: free-pi keeps rejecting a request that fits", { sessionID: event.sessionID, code, tokens: reviewed.tokens });
+                deps.log.warn("compact loop stopped: free-pi keeps rejecting a request that fits", { sessionID: event.sessionID, code, tokens, window });
                 event.response = watchFreePiNotice(deps, spuriousOverflowResponse(overflow));
                 return;
             }

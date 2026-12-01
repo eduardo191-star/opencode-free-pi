@@ -66,53 +66,27 @@ Después de iniciar sesión, ejecuta `/reload` en OpenCode o reinícialo.
 - Catálogo en vivo de modelos **free-pi** y **free-pi-defense**.
 - Integración nativa de OpenCode V2 para credenciales OAuth, clave y entorno.
 - Cuota diaria, créditos premium y límites con mensajes claros.
-- **Límites reales de free-pi**: todos los modelos parten de la ventana de
-  contexto de 200k y el límite de salida de 32k que aplica el CLI del
-  proveedor, aunque models.dev informe ventanas mayores para el modelo
-  upstream. El plugin sube la ventana midiendo lo que el gateway acepta de
-  verdad (hasta 1M) y deja que los modelos con más presupuesto de salida usen
-  hasta 131k, para que el razonamiento no se corte. Así OpenCode compacta antes
-  de que el servidor rechace la conversación y aun así aprovecha la capacidad
-  real de la cuenta.
+- **Límites declarados, no inventados**: el plugin anuncia los límites que
+  publica el catálogo de free-pi y deja que OpenCode los use. No sondea la
+  ventana en segundo plano ni la sube por su cuenta: una ventana inventada por
+  encima de la real hacía que el turno chocara con el gateway y que la
+  compactación ni siquiera cupiera.
 - **Compactación integrada**: los errores `context_too_long` de free-pi se
   reescriben para que OpenCode los reconozca como desbordamiento de contexto y
   ejecute `/compact` automáticamente en vez de terminar el turno.
-- **Techo por modelo aprendido del gateway**: cuando free-pi rechaza una
-  petición real por longitud, ese tamaño se guarda en `live-limits.json` como
-  techo de ese modelo y el catálogo anuncia una ventana un 15 % menor, también
-  sin reiniciar (`provider.reload`). Así la siguiente compactación empieza antes
-  de que el gateway rechace también el propio resumen, que es lo que dejaba el
-  turno detenido con solo el checkpoint en pantalla. Los rechazos causados por
-  una imagen o un archivo adjunto no cuentan: su base64 no dice nada de la
-  ventana de texto.
-- **Resumen de compactación sin recortes**: el presupuesto de salida de la
-  petición de compactación ya no se limita a 32k, porque un resumen cortado por
-  el límite hace fallar la compactación completa. Si aun así el resumen no cabe
-  en el techo aprendido, se descartan los turnos de usuario más antiguos (sin
-  romper parejas de herramienta) en lugar de abortar el turno.
-- **Ventana reciente en el resumen**: OpenCode sólo conserva el último
-  intercambio junto al resumen, así que el trabajo hecho justo antes de
-  compactar desaparecía. El plugin lee la sesión nativa, cita los últimos turnos
-  (hasta 24k caracteres) en la petición de compactación y exige que el resumen
-  termine con `## Recent window`, entregándolos también como último mensaje
-  porque los modelos gratuitos ignoran las reglas del sistema. Esos turnos
-  viajan una sola vez en la primera petición posterior, por si el resumen los
-  comprimió de más; caducan a la hora y no se guardan en disco.
-- **Poda de resultados antiguos**: las sesiones largas llegan a prompts de
-  100k–170k tokens y a ese tamaño los modelos gratuitos pierden el centro de la
-  conversación y dejan de seguir las reglas, aunque el gateway acepte la
-  petición. Antes de enviar, el plugin colapsa los resultados de herramientas
-  antiguos (conserva 600 caracteres de cabecera y 240 del final, con un aviso de
-  que se podaron), sin tocar el texto de usuario, las decisiones del asistente
-  ni los mensajes más recientes. El presupuesto es el 40 % de la ventana
-  anunciada (mínimo 24k), así que el prompt vuelve a la zona donde el modelo
-  atiende.
+- **Compactación de OpenCode**: quién recorta el historial y cuándo se decide
+  lo maneja OpenCode. El plugin no borra mensajes, no recorta resultados de
+  herramientas ni reescribe el razonamiento guardado: un historial mutilado hace
+  que el modelo olvide lo que ya hizo y repita la misma acción. Solo se aprende,
+  sin coste, el techo real de cada modelo cuando el gateway rechaza una petición
+  de verdad por longitud, para que la compactación empiece antes del rechazo del
+  propio resumen.
 - **Sin bucles de compactación**: si el servidor rechaza como «demasiado
-  largo» una petición que cabe de sobra en la ventana (menos de 60k tokens),
-  el plugin la reintenta con un `x-session-id` nuevo en vez de compactar. Si
-  aun así la sigue rechazando, devuelve un error de proveedor que OpenCode no
-  clasifica como desbordamiento, para no gastar créditos en resúmenes que no
-  arreglan nada.
+  largo» una petición que cabe en la ventana medida del modelo, el plugin no la
+  vuelve a enviar por su cuenta (eso ejecutaba la misma acción dos veces); deja
+  que OpenCode compacte una vez y, si el rechazo se repite, devuelve un error de
+  proveedor que OpenCode no clasifica como desbordamiento, para no gastar
+  créditos en resúmenes que no arreglan nada.
 - **Títulos locales**: OpenCode pide un título al modelo al crear una sesión.
   El plugin lo responde con la primera línea del primer mensaje, sin gastar
   créditos, sin pedir un anuncio y sin dejar la sesión atascada en
@@ -130,7 +104,7 @@ Después de iniciar sesión, ejecuta `/reload` en OpenCode o reinícialo.
 - **Subagentes identificados**: las sesiones hijas envían
   `x-freepi-subagent: 1`, igual que los proveedores que el CLI crea para sus
   subagentes.
-- **Pensamiento por defecto**: el plugin pide `reasoning_effort: "high"`
+- **Pensamiento por defecto**: el plugin pide `reasoning_effort: "max"`
   cuando el modelo no trae variante elegida. Dejarlo sin definir hacía que los
   modelos gratuitos respondieran con prisa, gastando apenas unas decenas de
   tokens de razonamiento incluso en tareas que requieren planificar. El
@@ -140,10 +114,11 @@ Después de iniciar sesión, ejecuta `/reload` en OpenCode o reinícialo.
   usan `high` por defecto. La opción `reasoningEffort: false` del plugin
   recupera el nivel del servidor. No se anuncian `thinking_budget` ni
   `thinking`, porque la ruta `openai-compatible` de OpenCode los descarta.
-- **Más razonamiento real**: medido con `curl_cffi` contra el gateway, cambiar
-  `reasoning_effort` no altera cuánto piensa el modelo (los tokens de
-  razonamiento varían al azar entre ~60 y ~600 en cada nivel) y los modelos
-  `flash` se detienen solos en la primera respuesta plausible. Lo que sí
+- **Más razonamiento real**: medido con `curl_cffi` contra el gateway, subir
+  `reasoning_effort` sí alarga el razonamiento (medido: `max` produjo más
+  tokens de razonamiento que `high` en la misma tarea), pero los modelos
+  `flash` se detienen solos en la primera respuesta plausible, así que el nivel
+  solo no basta. Lo que sí
   funciona es pedir el trabajo explícito: con la regla de «escribe cada paso,
   recalcula por un segundo método y no respondas hasta que coincidan», el mismo
   modelo subió de ~450 a ~1250 tokens de razonamiento y acertó 5/5 problemas de
@@ -155,25 +130,17 @@ Después de iniciar sesión, ejecuta `/reload` en OpenCode o reinícialo.
   publica el upstream (32k por defecto, hasta 131k). No se fuerza temperatura ni
   `top_p`: la petición real no los incluye, así que el gateway aplica su propio
   valor. El prompt se envía con rol `system`, no `developer`.
-- **Sin razonamiento reenviado**: OpenCode guarda el pensamiento del modelo en
-  los mensajes del asistente y lo devuelve dentro de `reasoning_content`. La
-  captura con `curl_cffi` mostró que el gateway lo cobra como entrada (mismo
-  prompt y misma respuesta pasaron de 27 a 188 tokens en `glm-5.3-flash`), así
-  que el plugin lo quita antes de enviar. No cambia la respuesta: el modelo ya
-  razonó en su turno y el historial conserva el texto visible.
-- **Límites medidos, no inventados**: `/client-version` solo devuelve id,
+- **El razonamiento guardado se conserva**: el historial se envía tal como
+  OpenCode lo guarda, incluido el `reasoning_content` de cada turno. Borrarlo
+  para ahorrar tokens hacía que un modelo de razonamiento perdiera el motivo de
+  sus decisiones y repitiera la misma acción.
+- **Límites declarados por el catálogo**: `/client-version` solo devuelve id,
   nombre, `free`, `section`, `note`, `stats_id` y `usage_x`; no hay endpoint de
-  capacidades ni de ventana. El plugin no se queda en constantes: confirma la
-  ventana compilada y después la agranda mientras el gateway acepte prompts
-  mayores, con búsqueda binaria al primer rechazo y un 3 % de margen. Guarda el
-  resultado en `live-limits.json` y anota en cada paso los tokens de prompt y de
-  razonamiento que el servidor confirma. `liveLimits: false` desactiva la
-  comprobación y deja la ventana compilada.
-- **Reglas de trabajo en el prompt**: cada petición principal de free-pi añade
-  un bloque corto al system prompt con lo que los modelos gratuitos suelen
-  omitir: leer antes de editar, ejecutar las comprobaciones de verdad, no
-  afirmar que algo pasó si no se ejecutó, reutilizar las decisiones y rutas ya
-  establecidas en la conversación y no fingir que se compactó el contexto.
+  capacidades ni de ventana. El plugin anuncia los límites que el catálogo
+  publica y deja el resto a OpenCode. Lo único que se aprende en vivo, sin
+  coste, es el techo de un modelo cuando el gateway rechaza una petición real
+  por longitud; ese dato se guarda en `live-limits.json` para que la siguiente
+  compactación empiece antes.
   Además, cuando una herramienta falla por un motivo que el modelo repite (un
   heredoc rechazado por el scanner del shell, un `edit` con cadenas idénticas o
   con un `oldString` ambiguo), el error que recibe añade el siguiente paso
