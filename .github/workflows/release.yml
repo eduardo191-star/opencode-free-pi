@@ -147,8 +147,18 @@ jobs:
             git tag "v$VERSION"
           fi
 
+          # Another workflow (Install) can push to main while this runs; a
+          # plain push then fails even though the publish already succeeded.
+          # Rebase onto the remote and retry instead of failing the release.
+          for attempt in 1 2 3 4 5; do
+            if git push origin HEAD:main; then break; fi
+            echo "push rejected (attempt $attempt); rebasing onto origin/main"
+            git fetch origin main
+            git rebase origin/main
+            sleep $((attempt * 3))
+          done
           git push origin HEAD:main
-          git push origin "v$VERSION"
+          git push origin "v$VERSION" --force
 
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             gh release upload "v$VERSION" "$TARBALL" --clobber
