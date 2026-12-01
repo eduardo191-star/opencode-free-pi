@@ -11,6 +11,11 @@ import { closeFreePiSession } from "../api/session.js";
 import { SESSION_FINALIZE_DELAY_MS, SESSION_TRACK_LIMIT, } from "../constants.js";
 import { trimMap, trimSet } from "../utils/async.js";
 import { forgetWireSessionID, wireSessionID } from "./wire.js";
+/** The model a session asked for, used by the tool gate and image handling. */
+export function rememberTrackedModel(deps, sessionID, providerID, modelID) {
+    trimMap(deps.state.trackedModels, 200);
+    deps.state.trackedModels.set(sessionID, { providerID, modelID });
+}
 export function rememberFreePiSession(deps, sessionID) {
     if (!sessionID)
         return;

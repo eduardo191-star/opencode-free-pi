@@ -1,5 +1,5 @@
 /** Per-plugin-instance mutable state. */
-import type { AdTurn, Catalog, FreePiError, ModelRegistry, QuotaSnapshot, RequestUsage, SessionResetOutcome, TokenCheckState, ToolStats, TrackedModel } from "./types.js";
+import type { AdTurn, Catalog, FreePiError, ModelRegistry, QuotaSnapshot, SessionResetOutcome, TokenCheckState, ToolStats, TrackedModel } from "./types.js";
 export type RuntimeState = {
     latestClientVersion: string;
     providerToken?: string;
@@ -18,8 +18,6 @@ export type RuntimeState = {
     quotaCache?: QuotaSnapshot;
     quotaPromise?: Promise<QuotaSnapshot>;
     lastQuotaRefreshAt: number;
-    lastUsage?: RequestUsage;
-    lastUsageMessageID?: string;
     lastFreePiError?: FreePiError;
     lastErrorLogKey?: string;
     lastErrorLogAt: number;

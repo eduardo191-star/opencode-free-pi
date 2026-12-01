@@ -12,7 +12,6 @@ delete process.env.FREEPI_JWT;
 const { registerSessionHooks } = await import("../dist/session/hooks.js");
 const { isFreePiSession } = await import("../dist/session/tools.js");
 const { createRuntimeState } = await import("../dist/state.js");
-const { recordUsage } = await import("../dist/session/usage.js");
 const { MAX_OUTPUT_TOKENS } = await import(
   "../dist/constants.js"
 );
@@ -101,15 +100,14 @@ const invokeGlobal = async (name, event) => {
 
 try {
   const registrations = await registerSessionHooks(ctx, deps);
-  // 8 session hooks for each provider, 3 unscoped context hooks that hide the
+  // 7 session hooks for each provider, 3 unscoped context hooks that hide the
   // plugin's tools from other providers, 1 unscoped model tracker, and the two
-  // global tool hooks.
-  assert.equal(registrations.length, 22);
+  // global tool hooks. Title is OpenCode's; the plugin does not hook it.
+  assert.equal(registrations.length, 20);
   for (const name of [
     "context",
     "compaction",
     "generate",
-    "title",
     "model.request",
     "http.request",
     "http.response",
@@ -405,28 +403,12 @@ try {
   });
   assert.deepEqual(other.headers, {});
 
-  // Title requests are answered locally so they cost no credits and no ad.
-  const title = await invoke("title", "free-pi", {
-    sessionID: "ses_parent",
-    kind: "title",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    messages: [
-      {
-        role: "user",
-        content: [
-          {
-            type: "text",
-            text: "Here is the first message of the conversation:\n\n<message>\nFix the login redirect bug\n</message>\n\nReply with only the title.",
-          },
-        ],
-      },
-    ],
-    options: {},
-    system: [],
-  });
-  assert.equal(title.result, "Fix the login redirect bug");
+  // Titles are OpenCode's: it runs its title agent and the plugin does not
+  // intercept or replace the result.
+  assert.equal((hooks.get("title") ?? []).length, 0);
 
-  // The suppressed title request must not spend an ad impression either.
+  // OpenCode's title request still must not spend an ad impression: the user
+  // never sees an ad for a title it does not render.
   const adCountBeforeTitle = calls.filter((call) =>
     call.url.includes("/ads/next"),
   ).length;
@@ -751,183 +733,34 @@ try {
     "a compaction request does not fetch or record a new ad impression",
   );
 
-  // Retry follows pi's 3 attempts, 2s base and 60s cap.
+  // Retry decisions belong to OpenCode. The plugin only arms a fresh wire id
+  // when OpenCode has decided to retry, so the retry reaches a free slot.
+  deps.state.dirtySessions.delete("ses_retry");
   const retry = await invoke("retry", "free-pi", {
-    sessionID: "ses_parent",
-    agent: "build",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    error: { type: "unknown" },
-    attempt: 2,
-    decision: { retry: true, delay: 999_999 },
-  });
-  assert.deepEqual(retry.decision, { retry: true, delay: 2_000 });
-  const secondRetry = await invoke("retry", "free-pi", {
-    sessionID: "ses_parent",
-    agent: "build",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    error: { type: "unknown" },
-    attempt: 4,
-    decision: { retry: true, delay: 1 },
-  });
-  assert.deepEqual(secondRetry.decision, { retry: true, delay: 8_000 });
-  const exhausted = await invoke("retry", "free-pi", {
-    sessionID: "ses_parent",
-    agent: "build",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    error: { type: "unknown" },
-    attempt: 5,
-    decision: { retry: true, delay: 1 },
-  });
-  assert.deepEqual(exhausted.decision, { retry: false });
-  const notRetryable = await invoke("retry", "free-pi", {
-    sessionID: "ses_parent",
-    agent: "build",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    error: { type: "unknown" },
-    attempt: 2,
-    decision: { retry: false },
-  });
-  assert.deepEqual(notRetryable.decision, { retry: false });
-
-  // A refused or dropped connection is retried beyond OpenCode's own budget,
-  // because a brief network or service outage is not a provider limit. The
-  // wire session id is marked dirty so the next attempt gets a fresh slot.
-  const refused = await invoke("retry", "free-pi", {
-    sessionID: "ses_refused",
-    agent: "build",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    error: {
-      type: "provider.transport",
-      message:
-        "ECONNREFUSED: Unable to connect. Is the computer able to access the url?",
-    },
-    attempt: 2,
-    decision: { retry: false },
-  });
-  assert.deepEqual(refused.decision, { retry: true, delay: 2_000 });
-  assert.equal(deps.state.dirtySessions.has("ses_refused"), true);
-  const lateRetry = await invoke("retry", "free-pi", {
-    sessionID: "ses_refused",
+    sessionID: "ses_retry",
     agent: "build",
     model: { providerID: "free-pi", id: "hy4-flash" },
     error: { type: "provider.transport", message: "socket hang up" },
-    attempt: 5,
-    decision: { retry: false },
+    attempt: 2,
+    decision: { retry: true, delay: 999_999 },
   });
-  assert.equal(lateRetry.decision.retry, true);
-  assert.equal(lateRetry.decision.delay, 16_000);
-  const refusedOut = await invoke("retry", "free-pi", {
-    sessionID: "ses_refused",
-    agent: "build",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    error: { type: "provider.transport", message: "ECONNREFUSED" },
-    attempt: 7,
-    decision: { retry: true },
-  });
-  assert.deepEqual(refusedOut.decision, { retry: false });
-
-  // `concurrent` (429, one request at a time) is retried: the plugin rotates
-  // the wire session id and releases the old one so a leaked per-session lock
-  // in the server cannot fail the turn forever.
-  const concurrent = await invoke("retry", "free-pi", {
-    sessionID: "ses_busy",
-    agent: "build",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    error: {
-      type: "rate_limit",
-      status: 429,
-      message: "one request at a time, 5,351 credits left today",
-    },
-    attempt: 1,
-    decision: { retry: false },
-  });
-  assert.deepEqual(concurrent.decision, { retry: true, delay: 1_000 });
-  const rotated = deps.state.wireSessions.get("ses_busy");
-  assert.match(rotated, /^ses_busy-r/);
-  await Promise.all([...deps.state.sessionClosePromises.values()]);
-  assert.ok(
-    calls.some(
-      (call) =>
-        call.url.endsWith("/session/reset") &&
-        call.headers["x-session-id"] === "ses_busy",
-    ),
-    "the old wire session id is released",
+  assert.deepEqual(
+    retry.decision,
+    { retry: true, delay: 999_999 },
+    "the plugin leaves OpenCode's retry decision untouched",
   );
+  assert.equal(deps.state.dirtySessions.has("ses_retry"), true);
 
-  // Later requests on the OpenCode session use the rotated id.
-  const afterRotate = await invoke("model.request", "free-pi", {
-    sessionID: "ses_busy",
-    agent: "build",
-    kind: "primary",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    headers: {},
-  });
-  assert.equal(afterRotate.headers["x-session-id"], rotated);
-
-  const concurrentAgain = await invoke("retry", "free-pi", {
-    sessionID: "ses_busy",
-    agent: "build",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    error: { status: 429, message: "one request at a time" },
-    attempt: 3,
-    decision: { retry: false },
-  });
-  assert.deepEqual(concurrentAgain.decision, { retry: true, delay: 4_000 });
-
-  const concurrentExhausted = await invoke("retry", "free-pi", {
-    sessionID: "ses_busy",
-    agent: "build",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    error: { status: 429, message: "one request at a time" },
-    attempt: 7,
-    decision: { retry: true, delay: 1 },
-  });
-  assert.deepEqual(concurrentExhausted.decision, { retry: false });
-
-  // A terminal 429 (free usage limit) fails immediately instead of showing the
-  // endless "Retrying…" that OpenCode applies to every rate limit.
-  const terminal = await invoke("retry", "free-pi", {
-    sessionID: "ses_quota",
-    agent: "build",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    error: {
-      type: "rate_limit",
-      status: 429,
-      message:
-        "Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go",
-    },
-    attempt: 1,
-    decision: { retry: true, delay: 1_000 },
-  });
-  assert.deepEqual(terminal.decision, { retry: false });
-
-  // An aborted turn is never retried: the user stopped it on purpose.
-  const aborted = await invoke("retry", "free-pi", {
-    sessionID: "ses_abort",
+  const noRetry = await invoke("retry", "free-pi", {
+    sessionID: "ses_no_retry",
     agent: "build",
     model: { providerID: "free-pi", id: "hy4-flash" },
     error: { type: "aborted", message: "Aborted" },
     attempt: 1,
-    decision: { retry: true, delay: 1_000 },
+    decision: { retry: false },
   });
-  assert.deepEqual(aborted.decision, { retry: false });
-  // The next turn must not reuse the possibly locked id.
-  assert.equal(deps.state.dirtySessions.has("ses_abort"), true);
-
-  // A transient capacity 429 still uses pi's retry policy.
-  const capacity = await invoke("retry", "free-pi", {
-    sessionID: "ses_capacity",
-    agent: "build",
-    model: { providerID: "free-pi", id: "hy4-flash" },
-    error: {
-      type: "rate_limit",
-      status: 429,
-      message: "model is at capacity",
-    },
-    attempt: 2,
-    decision: { retry: true },
-  });
-  assert.deepEqual(capacity.decision, { retry: true, delay: 2_000 });
+  assert.deepEqual(noRetry.decision, { retry: false });
+  assert.equal(deps.state.dirtySessions.has("ses_no_retry"), false);
 
   // The plugin never re-sends a request by itself: a `concurrent` 429 goes to
   // OpenCode unchanged, and the retry hook rotates the wire session id so the
@@ -1350,31 +1183,6 @@ try {
     });
     assert.equal(foreignReasoning.messages, reasoningMessages);
   }
-
-  // Usage tracking feeds the quota endpoint.
-  deps.state.trackedModels.set("ses_parent", {
-    providerID: "free-pi",
-    modelID: "hy4-flash",
-  });
-  recordUsage(deps, "ses_parent", 0.5, {
-    input: 120,
-    output: 30,
-    reasoning: 7,
-    cache: { read: 10, write: 2 },
-  });
-  assert.equal(deps.state.lastUsage.input, 120);
-  assert.equal(deps.state.lastUsage.output, 30);
-  assert.equal(deps.state.lastUsage.reasoning, 7);
-  assert.equal(deps.state.lastUsage.cacheRead, 10);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.ok(
-    calls.some(
-      (call) =>
-        call.url.endsWith("/me") &&
-        call.headers.authorization === "Bearer test-token",
-    ),
-    "usage refreshes the free-pi quota",
-  );
 
   const unexpected = warnings.filter(
     (entry) =>

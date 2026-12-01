@@ -1,6 +1,7 @@
 /** Subscribes to core events that affect free-pi state. */
 
 import type { Plugin } from "@opencode/plugin";
+import { fetchQuota } from "../api/quota.js";
 import { closeFreePiSession } from "../api/session.js";
 import { readCredentialsToken } from "../auth/credentials.js";
 import { tokenFromCredential } from "../auth/credential.js";
@@ -21,7 +22,6 @@ import {
 import {
   markWireSessionDirty,
 } from "./wire.js";
-import { recordUsage } from "./usage.js";
 
 function isAbortLike(error: any): boolean {
   if (!error) return false;
@@ -39,7 +39,6 @@ const EVENT_TYPES = [
   "session.execution.succeeded",
   "session.execution.failed",
   "session.execution.interrupted",
-  "session.usage.updated",
   "session.step.ended",
   "session.deleted",
   "location.shutdown",
@@ -124,6 +123,9 @@ async function handleEvent(
     }
     case "session.execution.succeeded": {
       endExecution(deps, event.data?.sessionID);
+      // Usage and cost are OpenCode's; the free-pi account quota is not, so a
+      // finished turn is the moment to refresh the picker's access filter.
+      void fetchQuota(deps).catch(() => undefined);
       return;
     }
     case "session.execution.interrupted": {
@@ -134,21 +136,12 @@ async function handleEvent(
       endExecution(deps, sessionID);
       return;
     }
-    case "session.usage.updated": {
-      const sessionID = event.data?.sessionID;
-      if (typeof sessionID !== "string" || !isFreePiSession(deps, sessionID)) {
-        return;
-      }
-      recordUsage(deps, sessionID, event.data?.cost, event.data?.tokens);
-      return;
-    }
     case "session.step.ended": {
       const sessionID = event.data?.sessionID;
       if (typeof sessionID !== "string" || !isFreePiSession(deps, sessionID)) {
         return;
       }
-      recordUsage(deps, sessionID, event.data?.cost, event.data?.tokens);
-      // Step tokens are per request; usage.updated is cumulative.
+      // Step tokens are per request; OpenCode owns cumulative usage.
       noteStepTokens(
         deps,
         deps.state.trackedModels.get(sessionID)?.modelID ?? "",

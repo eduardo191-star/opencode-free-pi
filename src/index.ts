@@ -17,7 +17,6 @@ export type {
   ModelsDevProvider,
   ModelRegistry,
   QuotaSnapshot,
-  RequestUsage,
 } from "./types.js";
 export { createLogger } from "./logging.js";
 export type { Logger, LogLevel } from "./logging.js";

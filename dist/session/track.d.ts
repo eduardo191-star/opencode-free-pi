@@ -8,6 +8,8 @@
  * later activity instead of running inline with the execution event.
  */
 import type { Deps } from "../deps.js";
+/** The model a session asked for, used by the tool gate and image handling. */
+export declare function rememberTrackedModel(deps: Deps, sessionID: string, providerID: string, modelID: string): void;
 export declare function rememberFreePiSession(deps: Deps, sessionID: string): void;
 /** Records free-pi activity so a pending close waits for the request to settle. */
 export declare function touchSessionActivity(deps: Deps, sessionID: string): void;

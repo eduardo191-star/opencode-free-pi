@@ -2,20 +2,17 @@
 import { ensureAdImpression } from "../ads/impression.js";
 import { resolveAdTurn } from "../ads/resolve.js";
 import { resolveToken } from "../auth/token.js";
-import { AD_CONTEXT_HEADER, AD_CONTEXT_OPT_OUT, CONCURRENT_RETRY_BASE_MS, CONCURRENT_RETRY_MAX, CONCURRENT_RETRY_MAX_DELAY_MS, CONTEXT_WINDOW, DEFENSE_PROVIDER_ID, PROVIDER_ID, RETRY_BASE_DELAY_MS, RETRY_MAX_DELAY_MS, RETRY_MAX_RETRIES, SUBAGENT_HEADER, TRANSPORT_RETRY_BASE_MS, TRANSPORT_RETRY_MAX, TRANSPORT_RETRY_MAX_DELAY_MS, } from "../constants.js";
+import { AD_CONTEXT_HEADER, AD_CONTEXT_OPT_OUT, CONTEXT_WINDOW, DEFENSE_PROVIDER_ID, PROVIDER_ID, SUBAGENT_HEADER, } from "../constants.js";
 import { currentLiveLimits, noteRejectedPrompt } from "../catalog/live.js";
 import { closeFreePiSession } from "../api/session.js";
 import { rewriteContextOverflowResponse, rewriteLimitResponse, } from "../errors/limit.js";
-import { parseFreePiError } from "../errors/parse.js";
 import { trimMap } from "../utils/async.js";
 import { watchFreePiNotice } from "./notices.js";
 import { noteSpuriousOverflow, overflowingSpuriously, profileRequest, SPURIOUS_OVERFLOW_SHARE, spuriousOverflowResponse, } from "./overflow.js";
 import { rememberReplayBody, storedBody } from "./replay.js";
-import { localTitle } from "./title.js";
-import { rememberFreePiSession } from "./track.js";
+import { rememberFreePiSession, rememberTrackedModel } from "./track.js";
 import { hydrateWireSessionID, markWireSessionDirty, rotateWireSessionID, takeWireSessionDirty, wireSessionID, } from "./wire.js";
 import { FREE_PI_TOOL_NAMES, isFreePiSession, recordToolEnd, recordToolStart, toolHeaders, } from "./tools.js";
-import { rememberTrackedModel } from "./usage.js";
 const PENDING_LIMIT = 400;
 /** Each agent gets its own ad turn, so a subagent never reuses the parent's. */
 function pendingKeyOf(sessionID, agent, kind) {
@@ -33,14 +30,6 @@ async function applyGeneration(deps, event, kind) {
     if (!isFreePiProvider(event.model?.providerID))
         return;
     rememberFreePiSession(deps, event.sessionID);
-    // V1 disabled the title agent. OpenCode still asks for a title, so answer
-    // from the first user message: no free-pi request, no ad impression, and the
-    // session leaves the "New session" state immediately.
-    if (kind === "title") {
-        event.result = localTitle(event.messages);
-        return;
-    }
-    // The title agent gets a local answer, so no free-pi request is made.
     const modelID = event.model?.id;
     // Remember the choice so a `model_requires_credits` failure can hide exactly
     // the model that was rejected instead of the whole provider.
@@ -129,181 +118,17 @@ async function applyModelRequest(deps, event) {
         await ensureAdImpression(deps, token, event.sessionID, turn).catch(() => undefined);
     }
 }
-/** `concurrent` is free-pi's per-session 429 ("one request at a time"). */
-function isConcurrentFailure(error) {
-    if (!error)
-        return false;
-    const body = typeof error.response?.body === "string" ? error.response.body : "";
-    const message = typeof error.message === "string" ? error.message : "";
-    return (/one request at a time/i.test(message) ||
-        /one request at a time/i.test(body) ||
-        /"concurrent"/.test(body));
-}
 /**
- * Limits and account blocks do not recover by retrying. pi's own retry helper
- * treats them as terminal (`NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN`), but
- * OpenCode retries every 429 by default, which surfaces as an endless
- * "Retrying…". The response rewrite turns most of these into a 400; this guard
- * covers the rest and keeps the CLI's behavior.
- */
-const TERMINAL_RETRY_CODES = new Set([
-    "daily_cap",
-    "hourly_ceiling",
-    "rolling_cap",
-    "global_cap",
-    "account_ceiling",
-    "free_usage_limit",
-    "premium_allowance",
-    "guest_allowance",
-    "model_requires_credits",
-    "insufficient_credits",
-    "ads_required",
-    "account_review",
-    "region_unavailable",
-    "unauthorized",
-    "expired_token",
-    "guest_login_required",
-    "consent_required",
-    "upgrade_required",
-    "reward_required",
-    "content_filter",
-    "subagents_unavailable",
-]);
-const TERMINAL_RETRY_PATTERN = /free usage limit|monthly usage limit|available balance|insufficient_quota|out of budget|quota exceeded|billing|subscription_sharing_usage_limit_exceeded/i;
-/**
- * A request that never reached the gateway. `provider.transport` covers the
- * typed path, while the pattern catches bare fetch errors. These are worth
- * retrying beyond the usual budget: a brief offline moment or a background
- * service restart is not a provider limit.
- */
-const TRANSPORT_RETRY_PATTERN = /ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|EPIPE|socket hang up|fetch failed|Unable to connect|connection (?:refused|reset)/i;
-function isTransportFailure(error) {
-    const type = typeof error?.type === "string" ? error.type : "";
-    if (/transport|network|connection/i.test(type))
-        return true;
-    const message = `${error?.message ?? ""}\n${error?.cause?.message ?? ""}`;
-    return TRANSPORT_RETRY_PATTERN.test(message);
-}
-/**
- * A 5xx the gateway itself returned: the request was valid but the server had
- * a bad moment. Measured live: image input on every free model answered 503
- * `image_screen_unavailable` for minutes at a stretch. Retrying is the only
- * useful response, and the wire id rotates because the failed attempt may
- * have left the session slot marked busy.
- */
-function isServerFailure(error) {
-    const status = error?.response?.status ??
-        (typeof error?.status === "number" ? error.status : undefined);
-    if (typeof status === "number" && status >= 500 && status <= 599) {
-        return true;
-    }
-    const message = typeof error?.message === "string" ? error.message : "";
-    return /server error|temporarily unavailable|try again later|image_screen_unavailable/i.test(message);
-}
-function isTerminalFailure(error) {
-    if (error?.type === "aborted" ||
-        /aborted|cancelled|canceled|interrupted|AbortError/i.test(`${error?.message ?? ""}`)) {
-        return true;
-    }
-    const parsed = parseFreePiError(error, true);
-    if (parsed?.code && TERMINAL_RETRY_CODES.has(parsed.code))
-        return true;
-    const body = typeof error?.response?.body === "string" ? error.response.body : "";
-    const message = typeof error?.message === "string" ? error.message : "";
-    return TERMINAL_RETRY_PATTERN.test(`${message}\n${body}`);
-}
-/**
- * pi retries at most three times with `min(2s * 2^(n-1), 60s)`. OpenCode's
- * `attempt` counts the initial call as 1, so pi's attempt is `attempt - 1`.
- * Non-retryable decisions are left alone.
- *
- * The one exception is `concurrent`: OpenCode treats the free-pi 429 as fatal,
- * and the server can leave a per-session lock behind that resets do not clear.
- * Rotating the wire session id and retrying turns that into a normal retry.
+ * Retries belong to OpenCode's session runner: it decides whether an error is
+ * retryable, how many times, and the delay. The one thing the runner cannot
+ * know is that free-pi holds a per-session request slot and that a failed
+ * attempt can leave it marked busy, so the next attempt must use a fresh wire
+ * id. This hook only arms that rotation and never touches `decision`.
  */
 function applyRetryPolicy(deps, event) {
-    if (isConcurrentFailure(event.error)) {
-        if (event.attempt > CONCURRENT_RETRY_MAX) {
-            event.decision = { retry: false };
-            return;
-        }
-        const previous = wireSessionID(deps, event.sessionID);
-        const next = rotateWireSessionID(deps, event.sessionID);
-        // Releasing the old id cleans up an orphaned slot; a leaked live lock
-        // ignores reset, which is exactly why the next request uses a fresh id.
-        void closeFreePiSession(deps, previous).catch(() => undefined);
-        deps.log.info("free-pi session busy; retrying with a fresh session id", {
-            sessionID: event.sessionID,
-            from: previous,
-            to: next,
-            attempt: event.attempt,
-        });
-        event.decision = {
-            retry: true,
-            delay: Math.min(CONCURRENT_RETRY_BASE_MS * 2 ** (event.attempt - 1), CONCURRENT_RETRY_MAX_DELAY_MS),
-        };
+    if (event.decision?.retry !== true)
         return;
-    }
-    if (isTerminalFailure(event.error)) {
-        // Remember the broken stream too, so the next turn rotates its wire id
-        // instead of running into the stale per-session lock.
-        markWireSessionDirty(deps, event.sessionID);
-        event.decision = { retry: false };
-        return;
-    }
-    if (isTransportFailure(event.error)) {
-        if (event.attempt > TRANSPORT_RETRY_MAX + 1) {
-            event.decision = { retry: false };
-            return;
-        }
-        // A connection that dropped mid-turn can leave the gateway's per-session
-        // slot marked busy, so the next attempt should not reuse the wire id.
-        markWireSessionDirty(deps, event.sessionID);
-        const attempt = Math.max(1, event.attempt - 1);
-        event.decision = {
-            retry: true,
-            delay: Math.min(TRANSPORT_RETRY_BASE_MS * 2 ** (attempt - 1), TRANSPORT_RETRY_MAX_DELAY_MS),
-        };
-        deps.log.warn("free-pi could not be reached; retrying", {
-            sessionID: event.sessionID,
-            attempt: event.attempt,
-            delay: event.decision.delay,
-            error: typeof event.error?.message === "string" ? event.error.message : undefined,
-        });
-        return;
-    }
-    // A 5xx from the gateway (`image_screen_unavailable` was measured live as a
-    // 503) is the server having a bad moment, not the request being wrong. The
-    // default retry would stop after three attempts even though the outage
-    // usually clears in seconds, so treat it like a transport failure: rotate
-    // the wire id and keep trying within the transport budget.
-    if (isServerFailure(event.error)) {
-        if (event.attempt > TRANSPORT_RETRY_MAX + 1) {
-            event.decision = { retry: false };
-            return;
-        }
-        markWireSessionDirty(deps, event.sessionID);
-        const attempt = Math.max(1, event.attempt - 1);
-        event.decision = {
-            retry: true,
-            delay: Math.min(TRANSPORT_RETRY_BASE_MS * 2 ** (attempt - 1), TRANSPORT_RETRY_MAX_DELAY_MS),
-        };
-        deps.log.warn("free-pi returned a server error; retrying", {
-            sessionID: event.sessionID,
-            attempt: event.attempt,
-            delay: event.decision.delay,
-            error: typeof event.error?.message === "string" ? event.error.message : undefined,
-        });
-        return;
-    }
-    if (event.attempt > RETRY_MAX_RETRIES + 1) {
-        event.decision = { retry: false };
-        return;
-    }
-    if (!event.decision?.retry)
-        return;
-    const attempt = Math.max(1, event.attempt - 1);
-    event.decision.delay = Math.min(RETRY_BASE_DELAY_MS * 2 ** (attempt - 1), RETRY_MAX_DELAY_MS);
+    markWireSessionDirty(deps, event.sessionID);
 }
 /**
  * Removes this plugin's tools from a request served by another provider. The
@@ -497,7 +322,6 @@ export async function registerSessionHooks(ctx, deps) {
     await hookForProviders(ctx, "context", generation("primary"), registrations);
     await hookForProviders(ctx, "compaction", generation("compaction"), registrations);
     await hookForProviders(ctx, "generate", generation("generate"), registrations);
-    await hookForProviders(ctx, "title", generation("title"), registrations);
     // The generation hooks above only run for free-pi providers. These unscoped
     // ones strip the plugin's tools from every other provider's requests.
     for (const name of ["context", "compaction", "generate"]) {

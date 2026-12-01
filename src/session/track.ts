@@ -17,6 +17,17 @@ import type { Deps } from "../deps.js";
 import { trimMap, trimSet } from "../utils/async.js";
 import { forgetWireSessionID, wireSessionID } from "./wire.js";
 
+/** The model a session asked for, used by the tool gate and image handling. */
+export function rememberTrackedModel(
+  deps: Deps,
+  sessionID: string,
+  providerID: string,
+  modelID: string,
+): void {
+  trimMap(deps.state.trackedModels, 200);
+  deps.state.trackedModels.set(sessionID, { providerID, modelID });
+}
+
 export function rememberFreePiSession(deps: Deps, sessionID: string): void {
   if (!sessionID) return;
   const sessions = deps.state.freePiSessions;

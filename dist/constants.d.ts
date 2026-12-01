@@ -59,27 +59,6 @@ export declare const DEFAULT_THINKING_LEVELS: readonly ["none", "minimal", "low"
 /** pi-ai's HTTP idle timeout for headers and body chunks. */
 export declare const HEADER_TIMEOUT_MS = 300000;
 export declare const CHUNK_TIMEOUT_MS = 300000;
-/** pi's retry policy: 3 retries, 2s base, 60s cap. */
-export declare const RETRY_MAX_RETRIES = 3;
-export declare const RETRY_BASE_DELAY_MS = 2000;
-export declare const RETRY_MAX_DELAY_MS = 60000;
-/**
- * Transport failures (a refused or dropped connection, DNS blips) usually
- * clear on their own. OpenCode stops after its own retries, which can end a
- * turn during a brief local network or service restart, so the plugin gives
- * them a longer budget before giving up.
- */
-export declare const TRANSPORT_RETRY_MAX = 5;
-export declare const TRANSPORT_RETRY_BASE_MS = 2000;
-export declare const TRANSPORT_RETRY_MAX_DELAY_MS = 30000;
-/**
- * free-pi allows one in-flight request per `x-session-id` and answers a second
- * one with `429 concurrent`. OpenCode does not retry that itself, and a slot
- * can leak server-side, so the plugin rotates the wire session id and retries.
- */
-export declare const CONCURRENT_RETRY_MAX = 6;
-export declare const CONCURRENT_RETRY_BASE_MS = 1000;
-export declare const CONCURRENT_RETRY_MAX_DELAY_MS = 15000;
 /** Tool outcome headers emitted by the free-pi provider CLI. */
 export declare const TOOL_META_HEADER = "x-freepi-tool-meta";
 export declare const TOOL_ERRORS_HEADER = "x-freepi-tool-errors";
@@ -129,7 +108,6 @@ export declare const REGISTRY_ATTEMPTS = 2;
 export declare const DEFAULT_MODELS_REGISTRY_URL = "https://models.opencode.ai";
 export declare const QUOTA_TTL_MS = 30000;
 export declare const QUOTA_HTTP_TIMEOUT_MS = 5000;
-export declare const QUOTA_REFRESH_DEBOUNCE_MS = 1000;
 export declare const SESSION_RESET_COOLDOWN_MS = 15000;
 /**
  * Releasing a server slot is a tiny POST, but a VPN or a proxy adds a round

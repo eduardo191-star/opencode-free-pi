@@ -87,10 +87,11 @@ Después de iniciar sesión, ejecuta `/reload` en OpenCode o reinícialo.
   que OpenCode compacte una vez y, si el rechazo se repite, devuelve un error de
   proveedor que OpenCode no clasifica como desbordamiento, para no gastar
   créditos en resúmenes que no arreglan nada.
-- **Títulos locales**: OpenCode pide un título al modelo al crear una sesión.
-  El plugin lo responde con la primera línea del primer mensaje, sin gastar
-  créditos, sin pedir un anuncio y sin dejar la sesión atascada en
-  «New session».
+- **Títulos de OpenCode**: el agente de títulos, su prompt y su modelo son de
+  OpenCode. El plugin no intercepta la petición ni reemplaza el resultado
+  (`ctx.session.hook("title")` no se registra), y solo evita pedir un anuncio
+  para una petición que el usuario nunca ve. El gateway se validó en vivo con
+  la petición de título: responde 200 con un título limpio.
 - **Capacidades según el modelo**: los modelos gratuitos aceptan imágenes de
   entrada de forma nativa; se comprobó con `curl_cffi` contra el gateway y los
   cuatro transcriben una captura adjunta. Los alias de pago anuncian lo que
@@ -389,9 +390,9 @@ El plugin replica las cabeceras del plugin V1 de free-pi:
 - **Modelo**: `authorization`, `x-session-id`, `x-client-version` y
   `x-turn-id`. Las sesiones hijas añaden `x-freepi-subagent: 1`.
 - **Resultados de herramientas**: `x-freepi-tool-meta` (duración, código de
-  salida y truncado de las últimas llamadas), `x-freepi-tool-errors` (IDs de
-  herramientas fallidas) y `x-freepi-compacted` (mensajes plegados por la
-  última compactación, en la petición siguiente).
+  salida y truncado de las últimas llamadas) y `x-freepi-tool-errors` (IDs de
+  herramientas fallidas). El historial y su compactación son de OpenCode: el
+  plugin no pliega mensajes ni envía marcadores de compactación.
 - **Catálogo** (`/client-version`): `authorization`.
 - **Anuncios** (`/ads/next`): `authorization`, `x-session-id`,
   `x-client-version`, `x-turn-id`, `x-ad-trigger`, `x-client-os`,
@@ -408,49 +409,36 @@ se reescriben a un `400` con el texto que OpenCode clasifica como
 desbordamiento de contexto, para que dispare la compactación automática.
 
 El plugin mide el cuerpo de cada petición rechazada. Cuando el rechazo llega
-con un cuerpo que no puede agotar la ventana, lo trata como un fallo del
-proveedor: repite la petición con un `x-session-id` nuevo y, si el servidor
-insiste, devuelve un `400` con un mensaje de error de proveedor. Ese texto no
-coincide con el patrón de desbordamiento de OpenCode, así que el runner deja de
-compactar en lugar de entrar en un ciclo de resúmenes que no reducen nada.
+con un cuerpo que no puede agotar la ventana, lo clasifica como fallo del
+proveedor y devuelve un `400` con un mensaje de error: ese texto no coincide con
+el patrón de desbordamiento de OpenCode, así que el runner deja de compactar en
+lugar de entrar en un ciclo de resúmenes que no reducen nada. El plugin nunca
+reenvía la petición ni recorta el historial.
 
 Cuando el rechazo sí corresponde a una conversación larga, el tamaño medido se
 guarda como `rejectedPromptTokens` del modelo en `live-limits.json`. El
 `provider.transform` reconstruye el catálogo con ese techo (85 % del tamaño
 rechazado, sin bajar de la ventana ya aceptada) y `provider.reload` lo aplica en
-caliente, de modo que la siguiente compactación se dispara antes de que el
-gateway rechace el resumen. Si el resumen aún no cupiera, el hook de
-compactación descarta los turnos de usuario más antiguos en lugar de dejar que
-OpenCode aborte el turno.
+caliente, de modo que la siguiente compactación la decide OpenCode con un
+presupuesto más realista.
 
 free-pi cobra en créditos contra una cuota diaria, no en USD por token. Por
 eso los modelos se registran con costo `0`, igual que el CLI del proveedor; el
 consumo real se consulta en `/me` y `/me/stats` y se refleja en los mensajes de
 cuota y límite.
 
-Los reintentos siguen la política de pi: como máximo 3 reintentos, con espera
-`min(2s · 2^(n-1), 60s)`. Los límites terminales (`free_usage_limit`, cupos
-diarios u horarios, créditos, cuenta bloqueada) se convierten en un 400 con el
-mensaje amigable y no se reintentan, igual que hace el CLI de pi; así OpenCode no
-muestra un «Retrying…» que nunca termina. El 429 `concurrent` («one request at a
-time») es la excepción: como OpenCode reutiliza la petición ya preparada al
-reintentar, el plugin **repite la petición** desde el hook de respuesta con un
-`x-session-id` nuevo y devuelve el resultado bueno a OpenCode; el turno continúa
-sin fallar ni mostrar reintentos. Además libera el id anterior, y si el replay no
-puede completarse el hook de reintento rota el id para los siguientes pasos. Un
-turno que se aborta o falla a mitad de stream marca su `x-session-id` como sucio:
-la siguiente petición arranca directamente con un id nuevo y libera el anterior,
-de modo que la sesión continúa sin interrupciones y sin pasar por un reintento.
-Una compactación también deja el id marcado: el resumen y el turno siguiente se
-solapan en el gateway y ese solape producía un 429 `concurrent` y un replay en
-cada compactación, así que el turno posterior ya sale con un id nuevo.
+Los reintentos son de OpenCode: el runner decide si un error se reintenta, con
+qué presupuesto y con qué espera. El plugin no fija delays ni límites de
+intentos y tampoco reenvía la petición. Lo único que hace en el hook de
+reintento es preparar el `x-session-id` de free-pi: si OpenCode va a reintentar,
+marca el id como sucio y el siguiente intento sale con uno nuevo, porque el
+gateway mantiene un slot por sesión y un intento fallido puede dejarlo ocupado.
+Al rotar, el plugin libera el id anterior con `/session/reset`. Un turno
+abortado o interrumpido hace lo mismo para el turno siguiente.
 
-Los fallos de transporte (`ECONNREFUSED`, `ECONNRESET`, `ETIMEDOUT`, DNS
-temporal, `socket hang up`) no son límites de cuenta: el plugin los reintenta con
-espera exponencial hasta cinco veces más (2 s, 4 s, 8 s, 16 s y 30 s) y marca el
-`x-session-id` como sucio para que el siguiente intento use una conexión y un
-slot nuevos. Así un corte breve de red, del router o del servicio local de
-OpenCode no termina el turno en el segundo intento.
+Los límites de larga duración (`free_usage_limit`, cupos diarios u horarios,
+créditos, cuenta bloqueada) se reescriben a un `400` con el mensaje amigable;
+OpenCode los trata como un fallo normal y no muestra un «Retrying…» infinito.
 
 ## Rutas por plataforma
 

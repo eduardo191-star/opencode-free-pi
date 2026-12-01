@@ -7,7 +7,6 @@ import type {
   FreePiError,
   ModelRegistry,
   QuotaSnapshot,
-  RequestUsage,
   SessionResetOutcome,
   TokenCheckState,
   ToolStats,
@@ -35,8 +34,6 @@ export type RuntimeState = {
   quotaPromise?: Promise<QuotaSnapshot>;
   lastQuotaRefreshAt: number;
 
-  lastUsage?: RequestUsage;
-  lastUsageMessageID?: string;
   lastFreePiError?: FreePiError;
   lastErrorLogKey?: string;
   lastErrorLogAt: number;
