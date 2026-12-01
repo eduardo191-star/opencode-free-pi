@@ -36,7 +36,14 @@ export async function fetchQuota(
   ) {
     return current;
   }
-  if (deps.state.quotaPromise) return deps.state.quotaPromise;
+  if (deps.state.quotaPromise) {
+    const pending = deps.state.quotaPromise;
+    if (!opts.stats) return pending;
+    // A stats request cannot reuse an in-flight `/me`-only refresh: it would
+    // resolve without the very numbers the usage tool asked for.
+    const settled = await pending;
+    if (settled.stats) return settled;
+  }
 
   const pending = (async () => {
     const token = await resolveToken(deps);

@@ -87,6 +87,10 @@ export function applyProvider(editor, providerID, name, models, token) {
         settings: {
             ...base.settings,
             ...(existing.provider?.settings ?? {}),
+            // The key belongs to the active sign-in, not to the stored provider
+            // record. Keeping the previous one here left the provider using the token
+            // from the first transform after the user signed in again.
+            apiKey: base.settings.apiKey,
         },
     };
     const merged = new Map();

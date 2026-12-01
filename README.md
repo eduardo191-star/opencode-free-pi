@@ -222,12 +222,13 @@ Después de iniciar sesión, ejecuta `/reload` en OpenCode o reinícialo.
   forma perezosa: si falta, el redimensionado de imágenes cae a la ruta sin WASM
   en vez de romper el arranque.
 - **Aislamiento por proveedor**: todo lo que añade el plugin —herramientas,
-  cabeceras, anuncios, reglas de prompt, compactación, reintentos, topes de
-  tokens y ajustes— se aplica solo a `free-pi` y `free-pi-defense`. Los demás
-  proveedores no reciben las herramientas en su lista (el plugin las quita de la
-  petición), no ven las cabeceras free-pi y conservan sus propias imágenes y su
-  propio uso. Si una sesión cambia de free-pi a otro modelo, pierde las
-  herramientas en la siguiente petición y las llamadas directas se rechazan.
+  cabeceras, anuncios y el `x-session-id` del proveedor— se aplica solo a
+  `free-pi` y `free-pi-defense`. Los reintentos, la compactación, el uso y los
+  topes son de OpenCode para todos los proveedores. Los demás proveedores no
+  reciben las herramientas en su lista (el plugin las quita de la petición), no
+  ven las cabeceras free-pi y conservan sus propias imágenes y su propio uso.
+  Si una sesión cambia de free-pi a otro modelo, pierde las herramientas en la
+  siguiente petición y las llamadas directas se rechazan.
 - Compatible con rutas, credenciales y navegador de cada sistema operativo.
 
 ## Lectura de imágenes
@@ -500,15 +501,15 @@ src/
   catalog/              catálogo en vivo, models.dev y límites medidos
   errors/               parseo, mensajes y reescritura de límites
   integration/          integración y métodos de inicio de sesión
-  session/              hooks, eventos, seguimiento y uso
+  session/              hooks, eventos, seguimiento y slots de proveedor
   utils/                helpers pequeños (directorio de datos y URLs)
 dist/                   build ESM y tipos
 scripts/postinstall.mjs registro en opencode.json
 test/smoke.mjs          prueba de humo del build
 test/registry.mjs       models.dev en vivo y tolerancia a fallos
 test/models.mjs         capacidades, variantes y límites
-test/live.mjs           ventana medida y observaciones del gateway
-test/diet.mjs           poda de resultados de herramientas antiguos
+test/live.mjs           observaciones de tráfico real y ventana aprendida
+test/legacy.mjs         limpieza de agentes y skills de versiones anteriores
 test/hooks.mjs          hooks de sesión, anuncios, cuota y compactación
 ```
 
