@@ -21,7 +21,7 @@ export type ModelObservation = {
 };
 export type LiveLimits = {
     version: 1;
-    /** Window verified against the gateway, used for the next catalog build. */
+    /** Largest window real traffic proved, used for the next catalog build. */
     window?: {
         tokens: number;
         verifiedAt: number;
