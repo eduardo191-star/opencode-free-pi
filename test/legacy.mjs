@@ -39,9 +39,11 @@ try {
   assert.deepEqual(await removeLegacyFreePiFiles(dir), []);
 
   // Respects OPENCODE_CONFIG_DIR like OpenCode's own loader.
+  const previous = process.env.OPENCODE_CONFIG_DIR;
   process.env.OPENCODE_CONFIG_DIR = dir;
   assert.equal(openCodeConfigDir(), dir);
-  delete process.env.OPENCODE_CONFIG_DIR;
+  if (previous === undefined) delete process.env.OPENCODE_CONFIG_DIR;
+  else process.env.OPENCODE_CONFIG_DIR = previous;
 } finally {
   await rm(dir, { recursive: true, force: true });
 }
