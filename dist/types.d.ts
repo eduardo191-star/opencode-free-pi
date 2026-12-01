@@ -15,6 +15,8 @@ export type CatalogModel = {
     display_name?: string;
     section?: string;
     tier?: "regular" | "premium";
+    /** Billing lane: `free`, `free_unlimited` or `premium_only`. */
+    access?: string;
     input_credits_per_mtok?: number;
     output_credits_per_mtok?: number;
     cache_read_credits_per_mtok?: number;
@@ -92,6 +94,11 @@ export type Catalog = {
     default_model?: string;
     notice?: string;
     models?: CatalogModel[];
+    /** The gateway's suggested split for fusion-style two-model workflows. */
+    fusion?: {
+        planner?: string;
+        executor?: string;
+    } & Record<string, unknown>;
 };
 /** Intermediate, SDK-agnostic model shape used while the catalog is built. */
 export type ModelDefinition = {
@@ -166,6 +173,8 @@ export type MeResponse = {
     premium_get_line?: string;
     guest?: boolean;
     visible_allowance?: boolean;
+    return_bonus?: Record<string, unknown> | null;
+    streak?: Record<string, unknown> | null;
     earn_reward?: Record<string, unknown> | null;
     slow_tier?: Record<string, unknown>;
 };

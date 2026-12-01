@@ -8,7 +8,7 @@ export const PROVIDER_NAME = "Free Pi";
 export const DEFENSE_PROVIDER_NAME = "Free Pi Defense";
 
 export const DEFAULT_BASE_URL = "https://api.freepi.ai";
-export const DEFAULT_CLIENT_VERSION = "0.6.25";
+export const DEFAULT_CLIENT_VERSION = "0.6.28";
 export const CONSENT_VERSION = "4";
 
 /**
@@ -114,7 +114,9 @@ export const SESSION_TRACK_LIMIT = 200;
 export const AUTH_SKEW_MS = 60_000;
 export const AUTH_TIMEOUT_MS = 15 * 60_000;
 export const AUTH_NETWORK_FAILURES = 6;
-export const DEFAULT_TOKEN_LIFETIME_MS = 30 * 24 * 60 * 60_000;
+/** Fallback token lifetime when the JWT carries no `exp`. Measured free-pi
+ * tokens live 90 days; this fallback only applies when the header is missing. */
+export const DEFAULT_TOKEN_LIFETIME_MS = 90 * 24 * 60 * 60_000;
 export const REFRESH_PREFIX = "free-pi:v1:";
 
 export const AD_CONTEXT_MAX_CHARS = 1_000;

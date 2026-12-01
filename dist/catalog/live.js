@@ -259,6 +259,16 @@ export function settleWindow(samples) {
  */
 async function commitWindow(deps, tokens, modelID) {
     const limits = (cached ??= emptyLimits());
+    // The measured ceiling belongs to the model probed, not to every model: the
+    // gateway's limit is per model, and a global window taken from one model
+    // would advertise capacity another one rejects. The per-model value is what
+    // `buildModels` reads for that model; the global window stays as the
+    // fallback for models never probed.
+    const entry = observation(modelID);
+    if ((entry.maxPromptTokens ?? 0) < tokens) {
+        entry.maxPromptTokens = tokens;
+        entry.updatedAt = Date.now();
+    }
     if (limits.window && limits.window.tokens >= tokens)
         return limits.window.tokens;
     limits.window = { tokens, verifiedAt: Date.now(), model: modelID };

@@ -5,7 +5,7 @@ export declare const INTEGRATION_ID = "free-pi";
 export declare const PROVIDER_NAME = "Free Pi";
 export declare const DEFENSE_PROVIDER_NAME = "Free Pi Defense";
 export declare const DEFAULT_BASE_URL = "https://api.freepi.ai";
-export declare const DEFAULT_CLIENT_VERSION = "0.6.25";
+export declare const DEFAULT_CLIENT_VERSION = "0.6.28";
 export declare const CONSENT_VERSION = "4";
 /**
  * The provider CLI's window. The gateway enforces its own ceiling but does not
@@ -87,6 +87,8 @@ export declare const SESSION_TRACK_LIMIT = 200;
 export declare const AUTH_SKEW_MS = 60000;
 export declare const AUTH_TIMEOUT_MS: number;
 export declare const AUTH_NETWORK_FAILURES = 6;
+/** Fallback token lifetime when the JWT carries no `exp`. Measured free-pi
+ * tokens live 90 days; this fallback only applies when the header is missing. */
 export declare const DEFAULT_TOKEN_LIFETIME_MS: number;
 export declare const REFRESH_PREFIX = "free-pi:v1:";
 export declare const AD_CONTEXT_MAX_CHARS = 1000;

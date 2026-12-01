@@ -300,6 +300,14 @@ export function accountAccess(me: MeResponse | undefined): AccountAccess | undef
 }
 
 function isPremiumModel(model: CatalogModel): boolean {
+  // The catalog's `access` field is the authoritative lane. `premium_only`
+  // means exactly what the name says; before the field existed the only clues
+  // were `tier`, the note and the "at capacity" label, and a curl_cffi probe
+  // showed those missed 18 of the 19 premium-only models (no tier, empty note,
+  // plain "~Nx usage" names). Keep the old heuristics for catalogs that still
+  // omit `access`.
+  if (model.access === "premium_only") return true;
+  if (model.access === "free" || model.access === "free_unlimited") return false;
   if (model.tier === "premium") return true;
   if (/premium\s+credits/i.test(model.note ?? "")) return true;
   // The catalog labels every model the free lane cannot take with "at capacity
