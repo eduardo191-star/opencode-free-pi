@@ -169,7 +169,6 @@ export async function freePiRequest(
 export function mappedText(
   table: Record<string, string>,
   result: Extract<ApiResult, { ok: false }>,
-  library?: string,
 ): string {
   if (result.code === "no_token") return NO_TOKEN_TEXT;
   const mapped = table[result.code];

@@ -1,6 +1,5 @@
 /** Translates OpenCode V2 credentials into free-pi tokens. */
-import { decodeRefreshToken, tokenExpiry } from "./jwt.js";
-import { normalizeIssuer } from "../utils/urls.js";
+import { tokenExpiry } from "./jwt.js";
 export function tokenFromCredential(credential) {
     if (!credential)
         return undefined;
@@ -22,13 +21,4 @@ export function expiryFromCredential(credential) {
     }
     const token = tokenFromCredential(credential);
     return token ? tokenExpiry(token) : undefined;
-}
-export function issuerFromCredential(credential) {
-    if (!credential)
-        return undefined;
-    if (credential.type === "oauth")
-        return decodeRefreshToken(credential.refresh)?.issuer;
-    if (credential.type === "key")
-        return normalizeIssuer(credential.metadata?.issuer);
-    return undefined;
 }

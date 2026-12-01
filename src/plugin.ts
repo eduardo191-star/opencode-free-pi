@@ -84,6 +84,9 @@ async function setup(ctx: Plugin.Context): Promise<() => Promise<void>> {
         `Removed ${removed.length} legacy free-pi agent/skill file(s); OpenCode now owns them`,
         removed,
       );
+      // Let OpenCode's own registry drop the files it loaded from disk.
+      await ctx.agent.reload().catch(() => undefined);
+      await ctx.skill.reload().catch(() => undefined);
     }
   } catch (error) {
     log.warn("Could not remove the legacy free-pi agent/skill files", error);

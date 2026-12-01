@@ -109,9 +109,6 @@ export function noteSpuriousOverflow(deps, sessionID) {
     }
     return count;
 }
-export function clearSpuriousOverflows(deps, sessionID) {
-    deps.state.spuriousOverflows.delete(sessionID);
-}
 /** Whether the session has had enough spurious rejections to stop compacting. */
 export function overflowingSpuriously(deps, sessionID) {
     const entry = deps.state.spuriousOverflows.get(sessionID);

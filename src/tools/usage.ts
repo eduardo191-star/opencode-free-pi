@@ -11,7 +11,6 @@ import {
   done,
   fail,
   freePiRequest,
-  friendlyStatus,
   GATED_TEXT,
   isGatedSession,
 } from "./api.js";

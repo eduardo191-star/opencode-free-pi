@@ -9,14 +9,6 @@ export function credentialsPath() {
         return resolve(override);
     return join(homedir(), ".free-pi", "agent", "credentials.json");
 }
-export function credentialsDisplayPath() {
-    const override = process.env.FREEPI_CREDENTIALS_PATH?.trim();
-    if (override)
-        return override;
-    return process.platform === "win32"
-        ? join("%USERPROFILE%", ".free-pi", "agent", "credentials.json")
-        : "~/.free-pi/agent/credentials.json";
-}
 export async function readCredentials() {
     const envToken = process.env.FREEPI_JWT?.trim();
     if (envToken)

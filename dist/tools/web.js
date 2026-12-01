@@ -130,7 +130,7 @@ async function executeDocsLookup(deps, raw, context) {
         label: "The documentation lookup",
     });
     if (!lookup.ok)
-        return fail(mappedText(ERRORS, lookup, library));
+        return fail(mappedText(ERRORS, lookup));
     const data = lookup.data ?? {};
     deps.log.info("docs_lookup answered", {
         library,

@@ -20,7 +20,6 @@ import {
   rewriteContextOverflowResponse,
   rewriteLimitResponse,
 } from "../errors/limit.js";
-import { parseFreePiError } from "../errors/parse.js";
 import { trimMap } from "../utils/async.js";
 import { watchFreePiNotice } from "./notices.js";
 import {

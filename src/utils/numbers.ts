@@ -1,7 +1,5 @@
 /** Numeric and human-readable formatting helpers. */
 
-import { CREDITS_PER_USD } from "../constants.js";
-
 export function duplicateNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? value
@@ -17,12 +15,6 @@ export function positiveNumber(
     }
   }
   return undefined;
-}
-
-export function creditsToUsd(credits: number | undefined): number {
-  return typeof credits === "number" && Number.isFinite(credits) && credits > 0
-    ? credits / CREDITS_PER_USD
-    : 0;
 }
 
 export function formatRefillTime(value: string | undefined): string {

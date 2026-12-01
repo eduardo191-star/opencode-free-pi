@@ -19,7 +19,6 @@ export async function handleFreePiError(
 ): Promise<void> {
   const parsed = parseFreePiError(error, opts.allowRaw === true);
   if (!parsed) return;
-  deps.state.lastFreePiError = parsed;
 
   if (
     parsed.status === 401 ||

@@ -341,7 +341,6 @@ export function settleWindow(
  * proven value instead of losing the whole run.
  */
 async function commitWindow(
-  deps: Deps,
   tokens: number,
   modelID: string,
 ): Promise<number> {
@@ -432,7 +431,7 @@ export async function verifyGatewayWindow(
     const settled = settleWindow(samples);
     if (settled) {
       // Never go below the window that already worked for this account.
-      verified = await commitWindow(deps, Math.max(settled, floor), modelID);
+      verified = await commitWindow(Math.max(settled, floor), modelID);
     }
     if (accepted >= MAX_WINDOW) break;
     const next = Math.min(MAX_WINDOW, Math.floor(accepted * 1.2));

@@ -8,7 +8,6 @@ export async function handleFreePiError(deps, error, opts = {}) {
     const parsed = parseFreePiError(error, opts.allowRaw === true);
     if (!parsed)
         return;
-    deps.state.lastFreePiError = parsed;
     if (parsed.status === 401 ||
         parsed.code === "unauthorized" ||
         parsed.code === "expired_token") {

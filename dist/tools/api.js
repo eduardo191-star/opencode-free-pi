@@ -110,7 +110,7 @@ export async function freePiRequest(deps, options) {
     };
 }
 /** Maps a business error code to the CLI's wording, or keeps the HTTP text. */
-export function mappedText(table, result, library) {
+export function mappedText(table, result) {
     if (result.code === "no_token")
         return NO_TOKEN_TEXT;
     const mapped = table[result.code];

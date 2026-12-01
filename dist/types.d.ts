@@ -210,18 +210,6 @@ export type FreePiError = {
     allowance_credits?: number;
 };
 export type TokenCheckState = "ok" | "invalid" | "unknown";
-export type RequestUsage = {
-    at: number;
-    messageID: string;
-    providerID: string;
-    modelID: string;
-    cost: number;
-    input: number;
-    output: number;
-    reasoning: number;
-    cacheRead: number;
-    cacheWrite: number;
-};
 export type Credentials = {
     token: string;
     issuer?: string;

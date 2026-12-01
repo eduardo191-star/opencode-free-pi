@@ -50,5 +50,5 @@ export declare function freePiRequest(deps: Deps, options: RequestOptions): Prom
 /** Maps a business error code to the CLI's wording, or keeps the HTTP text. */
 export declare function mappedText(table: Record<string, string>, result: Extract<ApiResult, {
     ok: false;
-}>, library?: string): string;
+}>): string;
 export {};

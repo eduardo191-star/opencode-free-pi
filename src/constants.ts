@@ -2,10 +2,6 @@
 
 export const PROVIDER_ID = "free-pi";
 export const DEFENSE_PROVIDER_ID = "free-pi-defense";
-export const INTEGRATION_ID = PROVIDER_ID;
-
-export const PROVIDER_NAME = "Free Pi";
-export const DEFENSE_PROVIDER_NAME = "Free Pi Defense";
 
 export const DEFAULT_BASE_URL = "https://api.freepi.ai";
 export const DEFAULT_CLIENT_VERSION = "0.6.28";

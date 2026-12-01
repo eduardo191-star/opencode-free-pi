@@ -4,8 +4,7 @@ import {
   AUTH_SKEW_MS,
   REFRESH_PREFIX,
 } from "../constants.js";
-import type { Credentials, JwtClaims } from "../types.js";
-import { normalizeIssuer } from "../utils/urls.js";
+import type { JwtClaims } from "../types.js";
 
 export function parseJwtClaims(token: string): JwtClaims | undefined {
   const payload = token.split(".")[1];
@@ -43,33 +42,4 @@ export function tokenNeedsRefresh(token: string, expires?: number): boolean {
 export function encodeRefreshToken(token: string, issuer?: string): string {
   const payload = JSON.stringify(issuer ? { token, issuer } : { token });
   return `${REFRESH_PREFIX}${Buffer.from(payload).toString("base64url")}`;
-}
-
-export function decodeRefreshToken(
-  value: string | undefined,
-): Credentials | undefined {
-  if (!value) return undefined;
-  if (value.startsWith(REFRESH_PREFIX)) {
-    try {
-      const parsed = JSON.parse(
-        Buffer.from(value.slice(REFRESH_PREFIX.length), "base64url").toString(
-          "utf8",
-        ),
-      ) as { token?: unknown; issuer?: unknown };
-      if (typeof parsed.token === "string" && parsed.token.length > 0) {
-        const issuer = normalizeIssuer(parsed.issuer);
-        return issuer
-          ? { token: parsed.token, issuer }
-          : { token: parsed.token };
-      }
-    } catch {}
-  }
-  try {
-    const parsed = JSON.parse(value) as { token?: unknown; issuer?: unknown };
-    if (typeof parsed.token === "string" && parsed.token.length > 0) {
-      const issuer = normalizeIssuer(parsed.issuer);
-      return issuer ? { token: parsed.token, issuer } : { token: parsed.token };
-    }
-  } catch {}
-  return { token: value };
 }

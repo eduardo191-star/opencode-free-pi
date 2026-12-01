@@ -1,9 +1,6 @@
 /** Identifiers and defaults shared by every part of the plugin. */
 export declare const PROVIDER_ID = "free-pi";
 export declare const DEFENSE_PROVIDER_ID = "free-pi-defense";
-export declare const INTEGRATION_ID = "free-pi";
-export declare const PROVIDER_NAME = "Free Pi";
-export declare const DEFENSE_PROVIDER_NAME = "Free Pi Defense";
 export declare const DEFAULT_BASE_URL = "https://api.freepi.ai";
 export declare const DEFAULT_CLIENT_VERSION = "0.6.28";
 export declare const CONSENT_VERSION = "4";

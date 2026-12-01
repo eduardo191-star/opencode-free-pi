@@ -23,7 +23,7 @@ globalThis.fetch = async (input, init = {}) => {
 };
 
 /** The slot release runs detached (`void closeFreePiSession`), so let it settle. */
-const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+const flush = () => new Promise((resolve) => setTimeout(resolve, 200));
 
 const deps = {
   state: createRuntimeState(),

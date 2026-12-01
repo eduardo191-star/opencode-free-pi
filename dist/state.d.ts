@@ -1,5 +1,5 @@
 /** Per-plugin-instance mutable state. */
-import type { AdTurn, Catalog, FreePiError, ModelRegistry, QuotaSnapshot, SessionResetOutcome, TokenCheckState, ToolStats, TrackedModel } from "./types.js";
+import type { AdTurn, Catalog, ModelRegistry, QuotaSnapshot, SessionResetOutcome, TokenCheckState, ToolStats, TrackedModel } from "./types.js";
 export type RuntimeState = {
     latestClientVersion: string;
     providerToken?: string;
@@ -12,13 +12,10 @@ export type RuntimeState = {
     registryPromise?: Promise<ModelRegistry | undefined>;
     lastCatalogNotice?: string;
     lastQuotaNotice?: string;
-    catalogModels: Catalog;
     /** `provider/model` ids whose upstream accepts image input. */
     imageModels: Set<string>;
     quotaCache?: QuotaSnapshot;
     quotaPromise?: Promise<QuotaSnapshot>;
-    lastQuotaRefreshAt: number;
-    lastFreePiError?: FreePiError;
     lastErrorLogKey?: string;
     lastErrorLogAt: number;
     lastInvalidToken?: string;

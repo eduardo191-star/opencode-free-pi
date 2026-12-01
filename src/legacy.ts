@@ -11,7 +11,7 @@
 
 import { readFile, rm, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 const MARKER =
   "<!-- managed by @eduardo191labs/opencode-free-pi; delete this line to keep your own copy -->";

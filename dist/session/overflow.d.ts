@@ -46,7 +46,6 @@ export declare function profileRequest(body: string): RequestProfile;
  * provider is failing, so compacting again cannot help.
  */
 export declare function noteSpuriousOverflow(deps: Deps, sessionID: string): number;
-export declare function clearSpuriousOverflows(deps: Deps, sessionID: string): void;
 /** Whether the session has had enough spurious rejections to stop compacting. */
 export declare function overflowingSpuriously(deps: Deps, sessionID: string): boolean;
 /**

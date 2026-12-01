@@ -260,7 +260,7 @@ export function settleWindow(samples) {
  * accepted probe, so a process that exits mid-verification keeps the smallest
  * proven value instead of losing the whole run.
  */
-async function commitWindow(deps, tokens, modelID) {
+async function commitWindow(tokens, modelID) {
     const limits = (cached ??= emptyLimits());
     // The measured ceiling belongs to the model probed, not to every model: the
     // gateway's limit is per model, and a global window taken from one model
@@ -344,7 +344,7 @@ export async function verifyGatewayWindow(deps, options = {}) {
         const settled = settleWindow(samples);
         if (settled) {
             // Never go below the window that already worked for this account.
-            verified = await commitWindow(deps, Math.max(settled, floor), modelID);
+            verified = await commitWindow(Math.max(settled, floor), modelID);
         }
         if (accepted >= MAX_WINDOW)
             break;

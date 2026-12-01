@@ -4,7 +4,6 @@ import { DEFAULT_CLIENT_VERSION } from "./constants.js";
 import type {
   AdTurn,
   Catalog,
-  FreePiError,
   ModelRegistry,
   QuotaSnapshot,
   SessionResetOutcome,
@@ -26,15 +25,12 @@ export type RuntimeState = {
   registryPromise?: Promise<ModelRegistry | undefined>;
   lastCatalogNotice?: string;
   lastQuotaNotice?: string;
-  catalogModels: Catalog;
   /** `provider/model` ids whose upstream accepts image input. */
   imageModels: Set<string>;
 
   quotaCache?: QuotaSnapshot;
   quotaPromise?: Promise<QuotaSnapshot>;
-  lastQuotaRefreshAt: number;
 
-  lastFreePiError?: FreePiError;
   lastErrorLogKey?: string;
   lastErrorLogAt: number;
   lastInvalidToken?: string;
@@ -74,9 +70,7 @@ export function createRuntimeState(): RuntimeState {
     cachedCatalogAt: 0,
     cachedRegistryAt: 0,
     registryAttemptAt: 0,
-    catalogModels: {},
     imageModels: new Set(),
-    lastQuotaRefreshAt: 0,
     lastErrorLogAt: 0,
     tokenChecks: new Map(),
     sessionClosePromises: new Map(),
