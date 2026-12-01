@@ -1,6 +1,6 @@
 /** Central handling for free-pi failures reported by the provider or session. */
 
-import { fetchQuota, rememberTokenCheck } from "../api/quota.js";
+import { fetchQuota } from "../api/quota.js";
 import { resetFreePiSessions } from "../api/session.js";
 import type { Deps } from "../deps.js";
 import type { SessionResetOutcome } from "../types.js";
@@ -26,7 +26,6 @@ export async function handleFreePiError(
     parsed.code === "expired_token"
   ) {
     const token = deps.state.quotaCache?.token;
-    if (token) rememberTokenCheck(deps, token, "invalid");
     await logInvalidToken(deps, token);
     void fetchQuota(deps, { force: true }).catch(() => undefined);
     return;

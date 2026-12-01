@@ -8,20 +8,9 @@ import type {
   MeResponse,
   MeStatsResponse,
   QuotaSnapshot,
-  TokenCheckState,
 } from "../types.js";
-import { trimMap } from "../utils/async.js";
 import { readJson } from "../utils/json.js";
 import { resolveBaseUrl } from "../utils/urls.js";
-
-export function rememberTokenCheck(
-  deps: Deps,
-  token: string,
-  state: TokenCheckState,
-): void {
-  trimMap(deps.state.tokenChecks, 100);
-  deps.state.tokenChecks.set(token, { at: Date.now(), state });
-}
 
 export async function fetchQuota(
   deps: Deps,
@@ -73,7 +62,6 @@ export async function fetchQuota(
       statsRequest,
     ]);
     if (meResponse?.status === 401 || statsResponse?.status === 401) {
-      rememberTokenCheck(deps, token, "invalid");
       await logInvalidToken(deps, token);
       const invalid: QuotaSnapshot = {
         fetchedAt: Date.now(),
@@ -91,8 +79,6 @@ export async function fetchQuota(
     const stats = statsResponse?.ok
       ? ((await readJson(statsResponse)) as MeStatsResponse | undefined)
       : undefined;
-    if (meResponse?.ok || statsResponse?.ok)
-      rememberTokenCheck(deps, token, "ok");
     if (
       typeof me?.notice === "string" &&
       me.notice &&

@@ -7,7 +7,6 @@ import type {
   ModelRegistry,
   QuotaSnapshot,
   SessionResetOutcome,
-  TokenCheckState,
   ToolStats,
   TrackedModel,
 } from "./types.js";
@@ -34,7 +33,6 @@ export type RuntimeState = {
   lastErrorLogKey?: string;
   lastErrorLogAt: number;
   lastInvalidToken?: string;
-  tokenChecks: Map<string, { at: number; state: TokenCheckState }>;
   lastExpiredToken?: string;
 
   sessionClosePromises: Map<string, Promise<void>>;
@@ -72,7 +70,6 @@ export function createRuntimeState(): RuntimeState {
     registryAttemptAt: 0,
     imageModels: new Set(),
     lastErrorLogAt: 0,
-    tokenChecks: new Map(),
     sessionClosePromises: new Map(),
     lastSessionResetAt: 0,
     freePiSessions: new Set(),

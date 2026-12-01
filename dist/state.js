@@ -8,7 +8,6 @@ export function createRuntimeState() {
         registryAttemptAt: 0,
         imageModels: new Set(),
         lastErrorLogAt: 0,
-        tokenChecks: new Map(),
         sessionClosePromises: new Map(),
         lastSessionResetAt: 0,
         freePiSessions: new Set(),

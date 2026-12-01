@@ -2,13 +2,8 @@
 import { resolveToken } from "../auth/token.js";
 import { QUOTA_HTTP_TIMEOUT_MS, QUOTA_TTL_MS } from "../constants.js";
 import { logInvalidToken } from "../errors/invalid.js";
-import { trimMap } from "../utils/async.js";
 import { readJson } from "../utils/json.js";
 import { resolveBaseUrl } from "../utils/urls.js";
-export function rememberTokenCheck(deps, token, state) {
-    trimMap(deps.state.tokenChecks, 100);
-    deps.state.tokenChecks.set(token, { at: Date.now(), state });
-}
 export async function fetchQuota(deps, opts = {}) {
     const current = deps.state.quotaCache;
     if (!opts.force &&
@@ -54,7 +49,6 @@ export async function fetchQuota(deps, opts = {}) {
             statsRequest,
         ]);
         if (meResponse?.status === 401 || statsResponse?.status === 401) {
-            rememberTokenCheck(deps, token, "invalid");
             await logInvalidToken(deps, token);
             const invalid = {
                 fetchedAt: Date.now(),
@@ -71,8 +65,6 @@ export async function fetchQuota(deps, opts = {}) {
         const stats = statsResponse?.ok
             ? (await readJson(statsResponse))
             : undefined;
-        if (meResponse?.ok || statsResponse?.ok)
-            rememberTokenCheck(deps, token, "ok");
         if (typeof me?.notice === "string" &&
             me.notice &&
             me.notice !== deps.state.lastQuotaNotice) {

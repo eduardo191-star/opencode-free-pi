@@ -1,5 +1,5 @@
 /** Per-plugin-instance mutable state. */
-import type { AdTurn, Catalog, ModelRegistry, QuotaSnapshot, SessionResetOutcome, TokenCheckState, ToolStats, TrackedModel } from "./types.js";
+import type { AdTurn, Catalog, ModelRegistry, QuotaSnapshot, SessionResetOutcome, ToolStats, TrackedModel } from "./types.js";
 export type RuntimeState = {
     latestClientVersion: string;
     providerToken?: string;
@@ -19,10 +19,6 @@ export type RuntimeState = {
     lastErrorLogKey?: string;
     lastErrorLogAt: number;
     lastInvalidToken?: string;
-    tokenChecks: Map<string, {
-        at: number;
-        state: TokenCheckState;
-    }>;
     lastExpiredToken?: string;
     sessionClosePromises: Map<string, Promise<void>>;
     sessionResetPromise?: Promise<SessionResetOutcome>;

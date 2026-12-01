@@ -1,7 +1,7 @@
 /** Human-readable copy for free-pi error codes. */
 import { formatRefillTime, formatWait } from "../utils/numbers.js";
 const FREE_PI_ERROR_TEXT = {
-    daily_cap: "Out of free credits today; they refill at UTC midnight, or add credits to keep going now.",
+    daily_cap: "Out of free credits today; they refill at the next reset, or add credits to keep going now.",
     queue_wait: "free-pi is near its daily budget; wait and retry.",
     rolling_cap: "Over the rolling spend cap on the free tier; wait for the retry window or add credits.",
     concurrent: "Only one request at a time on the free tier; wait for the current one to finish.",
@@ -11,7 +11,7 @@ const FREE_PI_ERROR_TEXT = {
     global_cap: "free-pi is over its shared daily budget; back tomorrow.",
     consent_required: "Consent required. Run `opencode auth login -p free-pi` to review the terms.",
     upgrade_required: "The free-pi client is out of date; update the plugin or free-pi-cli.",
-    hourly_ceiling: "Daily allowance still applies; it refills at midnight UTC.",
+    hourly_ceiling: "Daily allowance still applies; it refills at the next reset.",
     account_review: "This account is under review; contact support.",
     ads_required: "Ads are not displaying for this account, so free completions are paused. Run `npx free-pi-cli@latest` so ads can show, then retry.",
     guest_allowance: "Guest trial used up; sign in with GitHub for a larger allowance.",
@@ -104,7 +104,7 @@ export function friendlyFreePiError(error) {
         return `This account hit its hourly limit; ${reset ? `it resets ${reset}` : "wait for it to reset"}. Switch models or retry later.`;
     }
     if (error.code === "daily_cap") {
-        return `Out of free credits today; ${reset ? `it resets ${reset}` : "it refills at UTC midnight"}.`;
+        return `Out of free credits today; ${reset ? `it resets ${reset}` : "it refills at the next reset"}.`;
     }
     if (error.code === "rolling_cap") {
         return `Over the rolling spend cap; ${reset ? `retry ${reset}` : "wait for the retry window"}.`;
