@@ -3,10 +3,10 @@
  *
  * free-pi's HTTP API never publishes per-model limits: `/client-version` only
  * carries id/name/free/section/note/stats_id, `/me` carries the quota, and chat
- * responses carry usage but no window. The gateway does enforce a real ceiling,
- * so the plugin verifies the advertised window against the gateway itself and
- * remembers what it learned. The measured value replaces the compiled default
- * on the next start; a probe failure leaves the previous value untouched.
+ * responses carry usage but no window. The plugin therefore learns only from
+ * traffic that already happened: a step proves the gateway accepted its prompt,
+ * and a real "too long" rejection proves the model's hard ceiling. Nothing is
+ * probed, so learning never spends allowance; the values survive a restart.
  */
 import type { Deps } from "../deps.js";
 import type { TokenUsageLike } from "../types.js";
@@ -55,33 +55,3 @@ export declare function learnedContextWindow(limits: LiveLimits | undefined, mod
  * the next build on. Returns the window that now applies, if it changed.
  */
 export declare function noteRejectedPrompt(deps: Deps, modelID: string, tokens: number): number | undefined;
-/** Whether the persisted window is old enough to verify again. */ export declare function shouldVerifyWindow(limits: LiveLimits | undefined): boolean;
-export type VerifyLimitsOptions = {
-    /** A free model to probe with; paid models would spend credits. */
-    model?: string;
-    /** Window to check. Defaults to the measured one, then the compiled one. */
-    window?: number;
-};
-/** One gateway answer used to settle the advertised window. */
-export type ProbeSample = {
-    chars: number;
-    /** Prompt tokens the gateway reported for an accepted probe. */
-    tokens?: number;
-    tooLong: boolean;
-};
-/**
- * Largest window the accepted probes prove, with headroom. Pure so the probe
- * loop and the persisted value can be tested without a server.
- */
-export declare function settleWindow(samples: readonly ProbeSample[]): number | undefined;
-/**
- * Checks the compiled window against the gateway and then grows past it while
- * the gateway keeps accepting larger prompts. The start value is a floor, not a
- * ceiling: the server has no endpoint for its real limit, and pinning sessions
- * to the CLI's 200k wastes capacity the account can actually use. On rejection
- * it binary-searches between the largest accepted prompt and the rejected one,
- * so the next catalog build advertises the measured window. Returns the verified
- * window, or `undefined` when nothing could be learned (the previous value is
- * kept).
- */
-export declare function verifyGatewayWindow(deps: Deps, options?: VerifyLimitsOptions): Promise<number | undefined>;

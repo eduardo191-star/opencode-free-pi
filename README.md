@@ -140,18 +140,11 @@ Después de iniciar sesión, ejecuta `/reload` en OpenCode o reinícialo.
   nombre, `free`, `section`, `note`, `stats_id` y `usage_x`; no hay endpoint de
   capacidades ni de ventana. El plugin anuncia los límites que el catálogo
   publica y deja el resto a OpenCode. Lo único que se aprende en vivo, sin
-  coste, es el techo de un modelo cuando el gateway rechaza una petición real
-  por longitud; ese dato se guarda en `live-limits.json` para que la siguiente
-  compactación empiece antes.
-  Además, cuando una herramienta falla por un motivo que el modelo repite (un
-  heredoc rechazado por el scanner del shell, un `edit` con cadenas idénticas o
-  con un `oldString` ambiguo), el error que recibe añade el siguiente paso
-  concreto en lugar de dejar solo el mensaje técnico.
-- **Compactación con instrucciones**: el resumen de compactación recibe además
-  un bloque que le pide conservar requisitos sin resolver, decisiones y sus
-  motivos, rutas y símbolos exactos, comandos con su resultado, errores y
-  trabajo pendiente. Sin eso, los modelos gratuitos producían resúmenes
-  demasiado escuetos para continuar la tarea.
+  enviar peticiones extra, es el techo de un modelo cuando el gateway rechaza
+  una petición real por longitud; ese dato se guarda en `live-limits.json` para
+  que la siguiente compactación empiece antes. Las instrucciones del resumen y
+  las pistas de las herramientas son de OpenCode: el plugin no añade prompts ni
+  modifica los mensajes de error.
 - **Solo modelos utilizables**: al arrancar se consulta `/me` y el selector
   `/model` incluye únicamente lo que la cuenta puede usar: los modelos
   `free: true` siempre, los de pago mientras queden créditos de la cuota o
@@ -430,8 +423,9 @@ plugin solo conserva en:
 ~/.cache/opencode/free-pi/live-limits.json
 ```
 
-la ventana de contexto que midió contra el gateway y lo que cada paso real
-demostró sobre el modelo. Esa medición se vuelve a comprobar cada 7 días.
+la ventana de contexto que los pasos reales demostraron y el techo que un
+rechazo del gateway confirmó para cada modelo. No se envían peticiones de
+sondeo: el archivo solo se actualiza con tráfico que ya ocurrió.
 
 En Windows es `%USERPROFILE%\.cache\opencode\free-pi\`.
 

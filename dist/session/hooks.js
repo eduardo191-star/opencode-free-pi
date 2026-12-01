@@ -25,7 +25,7 @@ function rememberPending(deps, key, turn) {
     trimMap(deps.state.pendingAdTurns, PENDING_LIMIT);
     deps.state.pendingAdTurns.set(key, turn);
 }
-/** Caps output tokens, applies the efficiency rule and derives the ad turn. */
+/** Tracks the free-pi session and derives its ad turn for this request. */
 async function applyGeneration(deps, event, kind) {
     if (!isFreePiProvider(event.model?.providerID))
         return;

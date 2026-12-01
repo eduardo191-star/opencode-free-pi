@@ -10,10 +10,22 @@ export function settle<T>(
   fallback: T,
   ms = 6_000,
 ): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
-  ]);
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    // The loser of the race must not keep the event loop alive for the whole
+    // budget after the real request already answered.
+    (timer as { unref?: () => void }).unref?.();
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 /** Adds an LRU-ish cap to a `Map` keyed by insertion order. */

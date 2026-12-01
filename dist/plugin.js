@@ -5,6 +5,7 @@ import { closeFreePiSession } from "./api/session.js";
 import { readCredentialsToken } from "./auth/credentials.js";
 import { tokenFromCredential } from "./auth/credential.js";
 import { fetchCatalog } from "./catalog/catalog.js";
+import { currentLiveLimits, loadLiveLimits } from "./catalog/live.js";
 import { accountAccess, buildModels, filterAccessibleModels, isReasoningEffort, modelRegistryCandidates, partitionModels, } from "./catalog/models.js";
 import { fetchModelsRegistry } from "./catalog/registry.js";
 import { applyProvider } from "./catalog/v2.js";
@@ -89,6 +90,10 @@ async function setup(ctx) {
     let currentMain = filterAccessibleModels(catalogMain, access);
     let currentDefense = filterAccessibleModels(catalogDefense, access);
     const candidates = modelRegistryCandidates(registry);
+    // Measurements learned from real traffic and real gateway rejections survive
+    // a restart. Loading them is cheap and does not probe the gateway; it only
+    // keeps the advertised window honest.
+    const live = await loadLiveLimits();
     const configuredEffort = ctx.options?.reasoningEffort;
     const buildOptions = {
         ...(configuredEffort === false
@@ -110,10 +115,14 @@ async function setup(ctx) {
         }
         return kept;
     };
-    // Rebuilt on every call so a recovered catalog or a refreshed quota applies
-    // without restarting OpenCode.
-    const buildMain = () => withoutDenied(PROVIDER_ID, buildModels(currentMain, candidates, buildOptions));
-    const buildDefense = () => withoutDenied(DEFENSE_PROVIDER_ID, buildModels(currentDefense, candidates, buildOptions));
+    // Rebuilt on every call so a recovered catalog, a refreshed quota or a window
+    // just learned from a real rejection applies without restarting OpenCode.
+    const buildWithLive = (models) => buildModels(models, candidates, {
+        ...buildOptions,
+        live: currentLiveLimits() ?? live,
+    });
+    const buildMain = () => withoutDenied(PROVIDER_ID, buildWithLive(currentMain));
+    const buildDefense = () => withoutDenied(DEFENSE_PROVIDER_ID, buildWithLive(currentDefense));
     function indexModelState() {
         // Rebuilt, not appended: a model that disappears or stops accepting images
         // must stop being treated as image-capable, or a later `read` keeps sending

@@ -6,6 +6,7 @@ import { closeFreePiSession } from "./api/session.js";
 import { readCredentialsToken } from "./auth/credentials.js";
 import { tokenFromCredential } from "./auth/credential.js";
 import { fetchCatalog } from "./catalog/catalog.js";
+import { currentLiveLimits, loadLiveLimits } from "./catalog/live.js";
 import {
   accountAccess,
   buildModels,
@@ -111,6 +112,10 @@ async function setup(ctx: Plugin.Context): Promise<() => Promise<void>> {
   let currentMain = filterAccessibleModels(catalogMain, access);
   let currentDefense = filterAccessibleModels(catalogDefense, access);
   const candidates = modelRegistryCandidates(registry);
+  // Measurements learned from real traffic and real gateway rejections survive
+  // a restart. Loading them is cheap and does not probe the gateway; it only
+  // keeps the advertised window honest.
+  const live = await loadLiveLimits();
   const configuredEffort = ctx.options?.reasoningEffort;
   const buildOptions = {
     ...(configuredEffort === false
@@ -132,18 +137,17 @@ async function setup(ctx: Plugin.Context): Promise<() => Promise<void>> {
     return kept;
   };
 
-  // Rebuilt on every call so a recovered catalog or a refreshed quota applies
-  // without restarting OpenCode.
+  // Rebuilt on every call so a recovered catalog, a refreshed quota or a window
+  // just learned from a real rejection applies without restarting OpenCode.
+  const buildWithLive = (models: typeof currentMain) =>
+    buildModels(models, candidates, {
+      ...buildOptions,
+      live: currentLiveLimits() ?? live,
+    });
   const buildMain = () =>
-    withoutDenied(
-      PROVIDER_ID,
-      buildModels(currentMain, candidates, buildOptions),
-    );
+    withoutDenied(PROVIDER_ID, buildWithLive(currentMain));
   const buildDefense = () =>
-    withoutDenied(
-      DEFENSE_PROVIDER_ID,
-      buildModels(currentDefense, candidates, buildOptions),
-    );
+    withoutDenied(DEFENSE_PROVIDER_ID, buildWithLive(currentDefense));
 
   function indexModelState(): void {
     // Rebuilt, not appended: a model that disappears or stops accepting images

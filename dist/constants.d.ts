@@ -15,11 +15,11 @@ export declare const CONSENT_VERSION = "4";
 export declare const DEFAULT_FREE_MODEL_ID = "glm-5.3-flash";
 /**
  * The provider CLI's window. The gateway enforces its own ceiling but does not
- * publish it, so this is the starting point; `verifyGatewayWindow` replaces it
- * with what the server actually accepts.
+ * publish it, so this is the starting point; a real rejection lowers the
+ * advertised value for that model.
  */
 export declare const CONTEXT_WINDOW = 200000;
-/** Largest window the plugin will ever advertise after measuring the gateway. */
+/** Largest window the plugin will ever advertise. */
 export declare const MAX_CONTEXT_WINDOW = 1000000;
 export declare const MAX_OUTPUT_TOKENS = 32768;
 /**
@@ -29,8 +29,6 @@ export declare const MAX_OUTPUT_TOKENS = 32768;
  * empty.
  */
 export declare const MAX_OUTPUT_TOKENS_CEILING = 131072;
-/** How long a measured gateway window is trusted before checking again. */
-export declare const VERIFY_LIMITS_TTL_MS: number;
 export declare const AD_CONTEXT_HEADER = "x-ad-context";
 /**
  * The CLI sends `none` when the ad context is unavailable or private instead of
@@ -74,7 +72,6 @@ export declare const AD_REQUEST_TIMEOUT_MS = 5000;
 export declare const AD_IMPRESSION_TIMEOUT_MS = 3000;
 export declare const AD_TURN_LIMIT = 200;
 export declare const AD_IMPRESSION_LIMIT = 200;
-export declare const CREDITS_PER_USD: number;
 export declare const CATALOG_TTL_MS: number;
 export declare const CATALOG_TIMEOUT_MS = 8000;
 export declare const CATALOG_ATTEMPTS = 2;

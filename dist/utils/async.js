@@ -4,10 +4,19 @@ export function sleep(ms) {
 }
 /** Resolves with `fallback` if `promise` does not settle within `ms`. */
 export function settle(promise, fallback, ms = 6_000) {
-    return Promise.race([
-        promise,
-        new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
-    ]);
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(fallback), ms);
+        // The loser of the race must not keep the event loop alive for the whole
+        // budget after the real request already answered.
+        timer.unref?.();
+        promise.then((value) => {
+            clearTimeout(timer);
+            resolve(value);
+        }, (error) => {
+            clearTimeout(timer);
+            reject(error);
+        });
+    });
 }
 /** Adds an LRU-ish cap to a `Map` keyed by insertion order. */
 export function trimMap(map, limit) {
