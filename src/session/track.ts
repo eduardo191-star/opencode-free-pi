@@ -12,6 +12,7 @@ import { closeFreePiSession } from "../api/session.js";
 import {
   SESSION_FINALIZE_DELAY_MS,
   SESSION_TRACK_LIMIT,
+  SUBAGENT_FINALIZE_DELAY_MS,
 } from "../constants.js";
 import type { Deps } from "../deps.js";
 import { trimMap, trimSet } from "../utils/async.js";
@@ -105,12 +106,15 @@ export function scheduleFreePiFinalize(deps: Deps, sessionID: string): void {
   if (!sessionID) return;
   if (!deps.state.freePiSessions.has(sessionID)) return;
   cancelFinalizeTimer(deps, sessionID);
+  const quietDelayMs = deps.state.subagentSessions.has(sessionID)
+    ? SUBAGENT_FINALIZE_DELAY_MS
+    : SESSION_FINALIZE_DELAY_MS;
 
   const attempt = () => {
     deps.state.finalizeTimers.delete(sessionID);
     if (deps.state.activeExecutions.has(sessionID)) return;
     const last = deps.state.sessionActivity.get(sessionID) ?? 0;
-    const remaining = SESSION_FINALIZE_DELAY_MS - (Date.now() - last);
+    const remaining = quietDelayMs - (Date.now() - last);
     if (remaining > 0) {
       armFinalizeTimer(deps, sessionID, attempt, remaining);
       return;
@@ -118,7 +122,7 @@ export function scheduleFreePiFinalize(deps: Deps, sessionID: string): void {
     void finalizeFreePiSession(deps, sessionID);
   };
 
-  armFinalizeTimer(deps, sessionID, attempt, SESSION_FINALIZE_DELAY_MS);
+  armFinalizeTimer(deps, sessionID, attempt, quietDelayMs);
 }
 
 function armFinalizeTimer(
@@ -160,6 +164,8 @@ export function forgetFreePiSession(deps: Deps, sessionID: string): void {
   deps.state.activeExecutions.delete(sessionID);
   deps.state.sessionActivity.delete(sessionID);
   deps.state.trackedModels.delete(sessionID);
+  deps.state.primarySessions.delete(sessionID);
+  deps.state.subagentLookups.delete(sessionID);
   forgetWireSessionID(deps, sessionID);
   if (!released) {
     void closeFreePiSession(deps, wireID).catch(() => undefined);

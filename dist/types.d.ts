@@ -9,6 +9,19 @@ export type ReasoningOption = {
     min?: number;
     max?: number;
 };
+export type ThinkingDisableMode = "chat_template_enable_thinking" | "effort_only";
+export type ThinkingProfile = {
+    readonly reasoning: boolean;
+    readonly reasoningField: "reasoning_content";
+    readonly requireReasoning: boolean;
+    readonly disableMode: ThinkingDisableMode;
+};
+export type ModelCompatibility = {
+    readonly reasoningField?: string;
+    readonly requireReasoning?: boolean;
+    readonly requireFinishReason?: boolean;
+    readonly supportsPromptCacheKey?: boolean;
+};
 export type CatalogModel = {
     id?: string;
     name?: string;
@@ -109,8 +122,14 @@ export type ModelDefinition = {
     reasoning: boolean;
     reasoning_options?: ReasoningOption[];
     variants: Record<string, Record<string, unknown>>;
+    /** Per-variant wire body overlays (e.g. `chat_template_kwargs`). */
+    variantBodies?: Record<string, Record<string, unknown>>;
     /** Model-level provider options, such as the default reasoning effort. */
     settings?: Record<string, unknown>;
+    /** OpenAI-compatible protocol flags (e.g. `requireReasoning`). */
+    compatibility?: ModelCompatibility;
+    /** Resolved wire thinking profile shared with request normalization. */
+    thinkingProfile?: ThinkingProfile;
     enabled: boolean;
     temperature: boolean;
     tool_call: boolean;
@@ -137,15 +156,9 @@ export type ModelDefinition = {
 export type ModelMap = Record<string, ModelDefinition>;
 export type FreePiOptions = {
     includeDefense?: boolean;
-    /**
-     * Effort used when no variant is picked. Defaults to `medium` so the free
-     * models plan before answering. Set `false` to keep the gateway default.
-     */
+    /** Effort used when no variant is picked. Set `false` to keep gateway default. */
     reasoningEffort?: string | false;
-    /**
-     * Verify the gateway's real context window once a week and reuse the measured
-     * value. Defaults to true; set `false` to stay on the compiled window.
-     */
+    /** Verify the gateway's real context window once a week. Defaults to true. */
     liveLimits?: boolean;
 };
 export type MeResponse = {
@@ -244,6 +257,10 @@ export type AdTurn = {
 export type TrackedModel = {
     providerID: string;
     modelID: string;
+};
+export type AgentRequestOverlay = {
+    readonly headers?: Record<string, string>;
+    readonly body?: Record<string, unknown>;
 };
 export type ToolStats = {
     meta: string[];

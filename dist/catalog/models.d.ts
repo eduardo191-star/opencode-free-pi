@@ -1,6 +1,7 @@
 /** Turns the free-pi catalog and models.dev registry into model definitions. */
 import type { Catalog, CatalogModel, MeResponse, ModelDefinition, ModelRegistry, ModelsDevModel, ReasoningOption, RegistryCandidate } from "../types.js";
 import type { LiveLimits } from "./live.js";
+import { resolveThinkingProfile } from "./thinking.js";
 export type VariantMap = Record<string, Record<string, unknown>>;
 export type ModelMap = Record<string, ModelDefinition>;
 export declare function usableModels(catalog: Catalog | undefined): CatalogModel[];
@@ -57,4 +58,5 @@ export type AccountAccess = {
 };
 export declare function accountAccess(me: MeResponse | undefined): AccountAccess | undefined;
 export declare function filterAccessibleModels(models: CatalogModel[], access: AccountAccess | undefined): CatalogModel[];
+export declare function modelVariantBodies(variants: VariantMap, profile: ReturnType<typeof resolveThinkingProfile>): Record<string, Record<string, unknown>> | undefined;
 export declare function buildModels(models: CatalogModel[], candidates?: RegistryCandidate[], options?: BuildModelsOptions): ModelMap;

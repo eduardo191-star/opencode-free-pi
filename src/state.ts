@@ -3,10 +3,12 @@
 import { DEFAULT_CLIENT_VERSION } from "./constants.js";
 import type {
   AdTurn,
+  AgentRequestOverlay,
   Catalog,
   ModelRegistry,
   QuotaSnapshot,
   SessionResetOutcome,
+  ThinkingProfile,
   ToolStats,
   TrackedModel,
 } from "./types.js";
@@ -26,6 +28,8 @@ export type RuntimeState = {
   lastQuotaNotice?: string;
   /** `provider/model` ids whose upstream accepts image input. */
   imageModels: Set<string>;
+  /** `modelID` -> resolved thinking/compatibility profile for wire normalization. */
+  thinkingProfiles: Map<string, ThinkingProfile>;
 
   quotaCache?: QuotaSnapshot;
   quotaPromise?: Promise<QuotaSnapshot>;
@@ -52,6 +56,7 @@ export type RuntimeState = {
   finalizeTimers: Map<string, ReturnType<typeof setTimeout>>;
   adTurns: Map<string, AdTurn>;
   pendingAdTurns: Map<string, AdTurn>;
+  pendingAgentOverlays: Map<string, AgentRequestOverlay>;
   adImpressions: Map<string, Promise<void>>;
   trackedModels: Map<string, TrackedModel>;
   /** Last `provider/model` each session asked for, used to hide rejected models. */
@@ -60,6 +65,8 @@ export type RuntimeState = {
   deniedModels: Set<string>;
   toolStats: Map<string, ToolStats>;
   subagentSessions: Set<string>;
+  primarySessions: Set<string>;
+  subagentLookups: Map<string, Promise<boolean>>;
 };
 
 export function createRuntimeState(): RuntimeState {
@@ -69,6 +76,7 @@ export function createRuntimeState(): RuntimeState {
     cachedRegistryAt: 0,
     registryAttemptAt: 0,
     imageModels: new Set(),
+    thinkingProfiles: new Map(),
     lastErrorLogAt: 0,
     sessionClosePromises: new Map(),
     lastSessionResetAt: 0,
@@ -84,11 +92,14 @@ export function createRuntimeState(): RuntimeState {
     finalizeTimers: new Map(),
     adTurns: new Map(),
     pendingAdTurns: new Map(),
+    pendingAgentOverlays: new Map(),
     adImpressions: new Map(),
     trackedModels: new Map(),
     lastModelBySession: new Map(),
     deniedModels: new Set(),
     toolStats: new Map(),
     subagentSessions: new Set(),
+    primarySessions: new Set(),
+    subagentLookups: new Map(),
   };
 }

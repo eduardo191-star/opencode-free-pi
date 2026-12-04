@@ -5,7 +5,7 @@ const { accountAccess, filterAccessibleModels } = await import(
   "../dist/catalog/models.js"
 );
 const { toV2Models } = await import("../dist/catalog/v2.js");
-const { CONTEXT_WINDOW, MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS_CEILING, CREDITS_PER_USD } = await import(
+const { CONTEXT_WINDOW, MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS_CEILING } = await import(
   "../dist/constants.js"
 );
 
@@ -140,8 +140,8 @@ const paid = buildModels(
     {
       id: "paid-model",
       display_name: "Paid Model",
-      input_credits_per_mtok: CREDITS_PER_USD * 2,
-      output_credits_per_mtok: CREDITS_PER_USD * 8,
+      input_credits_per_mtok: 2_000_000,
+      output_credits_per_mtok: 8_000_000,
     },
   ],
   [],
@@ -265,15 +265,52 @@ assert.equal(v2.capabilities.tools, true);
 assert.deepEqual(v2.capabilities.input, ["text", "image"]);
 assert.deepEqual(v2.capabilities.output, ["text"]);
 assert.equal(v2.capabilities.temperature, false);
+assert.deepEqual(v2.compatibility, {
+  reasoningField: "reasoning_content",
+  requireReasoning: true,
+  requireFinishReason: true,
+  supportsPromptCacheKey: false,
+});
 assert.deepEqual(v2.settings, { reasoningEffort: "high" });
 assert.deepEqual(v2.variants, [
-  { id: "none", settings: { reasoningEffort: "none" } },
+  {
+    id: "none",
+    settings: { reasoningEffort: "none" },
+    body: { chat_template_kwargs: { enable_thinking: false } },
+  },
   { id: "minimal", settings: { reasoningEffort: "minimal" } },
   { id: "low", settings: { reasoningEffort: "low" } },
   { id: "medium", settings: { reasoningEffort: "medium" } },
   { id: "high", settings: { reasoningEffort: "high" } },
   { id: "max", settings: { reasoningEffort: "max" } },
 ]);
+
+// GLM models must never attach `chat_template_kwargs.enable_thinking: false`
+// to `none` (live gateway probing showed HTTP 502 upstream errors), whereas
+// DeepSeek/Particle/Qwen use it to disable thinking reliably.
+const glm = buildModels(
+  [{ id: "glm-5.3-flash", display_name: "GLM 5.3 Flash", free: true, stats_id: "z-ai/glm-5.3-flash" }],
+  [],
+);
+const [v2Glm] = toV2Models("free-pi", glm);
+assert.deepEqual(v2Glm.compatibility, {
+  reasoningField: "reasoning_content",
+  requireReasoning: true,
+  requireFinishReason: true,
+  supportsPromptCacheKey: false,
+});
+assert.deepEqual(v2Glm.variants[0], {
+  id: "none",
+  settings: { reasoningEffort: "none" },
+});
+assert.equal(v2Glm.variants[0].body, undefined);
+
+const noReasoning = buildModels([
+  { id: "plain-chat", display_name: "Plain Chat", reasoning: false },
+]);
+const [v2Plain] = toV2Models("free-pi", noReasoning);
+assert.equal(v2Plain.compatibility.requireReasoning, false);
+assert.deepEqual(v2Plain.variants, []);
 assert.deepEqual(v2.limit, { context: 123_456, output: 4_096 });
 assert.deepEqual(v2.cost, [
   { input: 0, output: 0, cache: { read: 0, write: 0 } },

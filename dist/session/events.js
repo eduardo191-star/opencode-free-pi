@@ -68,11 +68,14 @@ async function handleEvent(ctx, deps, event) {
             const sessionID = event.data?.sessionID;
             if (typeof sessionID !== "string")
                 return;
-            if (typeof event.data?.parentID === "string") {
+            if (typeof event.data?.parentID === "string" && event.data.parentID) {
+                deps.state.primarySessions.delete(sessionID);
                 deps.state.subagentSessions.add(sessionID);
-                // Bound the set: a child whose deletion event is missed (crash, restart)
-                // would otherwise grow it forever and keep marking requests as children.
                 trimSet(deps.state.subagentSessions, SESSION_TRACK_LIMIT);
+            }
+            else {
+                deps.state.primarySessions.add(sessionID);
+                trimSet(deps.state.primarySessions, SESSION_TRACK_LIMIT);
             }
             return;
         }
@@ -132,7 +135,13 @@ async function handleEvent(ctx, deps, event) {
             forgetFreePiSession(deps, sessionID);
             forgetToolStats(deps, sessionID);
             deps.state.subagentSessions.delete(sessionID);
+            deps.state.primarySessions.delete(sessionID);
             deps.state.lastModelBySession.delete(sessionID);
+            const prefix = `${sessionID}\u0000`;
+            for (const key of deps.state.pendingAgentOverlays.keys()) {
+                if (key.startsWith(prefix))
+                    deps.state.pendingAgentOverlays.delete(key);
+            }
             return;
         }
         case "location.shutdown": {

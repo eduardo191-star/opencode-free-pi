@@ -150,21 +150,25 @@ async function setup(ctx: Plugin.Context): Promise<() => Promise<void>> {
     withoutDenied(DEFENSE_PROVIDER_ID, buildWithLive(currentDefense));
 
   function indexModelState(): void {
-    // Rebuilt, not appended: a model that disappears or stops accepting images
-    // must stop being treated as image-capable, or a later `read` keeps sending
-    // an attachment the current catalog no longer supports.
+    // Rebuilt on every catalog transform: image capability and thinking profiles
+    // stay synchronized with the live catalog for wire normalization and routing.
     const images = new Set<string>();
+    const profiles = new Map(state.thinkingProfiles);
+    profiles.clear();
     for (const [id, model] of Object.entries(buildMain())) {
       if (model.modalities.input.includes("image")) {
         images.add(`${PROVIDER_ID}/${id}`);
       }
+      if (model.thinkingProfile) profiles.set(id, model.thinkingProfile);
     }
     for (const [id, model] of Object.entries(buildDefense())) {
       if (model.modalities.input.includes("image")) {
         images.add(`${DEFENSE_PROVIDER_ID}/${id}`);
       }
+      if (model.thinkingProfile) profiles.set(id, model.thinkingProfile);
     }
     state.imageModels = images;
+    state.thinkingProfiles = profiles;
   }
   indexModelState();
 

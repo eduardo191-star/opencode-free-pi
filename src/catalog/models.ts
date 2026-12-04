@@ -21,6 +21,11 @@ import type {
 } from "../types.js";
 import type { LiveLimits } from "./live.js";
 import { learnedContextWindow } from "./live.js";
+import {
+  modelCompatibility,
+  resolveThinkingProfile,
+  variantBodyForLevel,
+} from "./thinking.js";
 import { positiveNumber } from "../utils/numbers.js";
 import { cleanText } from "../utils/text.js";
 
@@ -381,6 +386,18 @@ function modelModalities(
   return { input, output: ["text"] };
 }
 
+export function modelVariantBodies(
+  variants: VariantMap,
+  profile: ReturnType<typeof resolveThinkingProfile>,
+): Record<string, Record<string, unknown>> | undefined {
+  const bodies: Record<string, Record<string, unknown>> = {};
+  for (const level of Object.keys(variants)) {
+    const body = variantBodyForLevel(level, profile);
+    if (body) bodies[level] = body;
+  }
+  return Object.keys(bodies).length > 0 ? bodies : undefined;
+}
+
 export function buildModels(
   models: CatalogModel[],
   candidates: RegistryCandidate[] = [],
@@ -442,6 +459,14 @@ export function buildModels(
     const variants = reasoning
       ? modelVariants(reasoningOptions, limitOutput)
       : {};
+    const thinkingProfile = resolveThinkingProfile(model.id, {
+      statsID: model.stats_id,
+      reasoning,
+    });
+    const variantBodies = reasoning
+      ? modelVariantBodies(variants, thinkingProfile)
+      : undefined;
+    const compatibility = modelCompatibility(thinkingProfile);
     const modalities = modelModalities(model, capability);
     const declaredOptions = reasoning
       ? effectiveReasoningOptions(reasoningOptions, variants)
@@ -459,6 +484,9 @@ export function buildModels(
         ? { reasoning_options: declaredOptions }
         : {}),
       variants,
+      ...(variantBodies ? { variantBodies } : {}),
+      compatibility,
+      thinkingProfile,
       ...(defaultEffort ? { settings: { reasoningEffort: defaultEffort } } : {}),
       enabled: model.unavailable !== true,
       temperature: model.temperature ?? capability?.temperature ?? true,

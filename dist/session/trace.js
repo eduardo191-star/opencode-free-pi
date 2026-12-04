@@ -1,10 +1,9 @@
 /**
  * Diagnostic dump of what the plugin actually sends to free-pi.
  *
- * Enabled with `FREE_PI_TRACE=1`. It answers the questions the TUI and the
- * session database cannot: whether the tools travel complete and whether the
- * provider request keeps older reasoning. It never runs unless the env var is
- * set.
+ * Enabled with `FREE_PI_TRACE=1`. Reports tool completeness, retained
+ * reasoning across turns, and normalized thinking parameters without mutating
+ * normal runtime behavior.
  */
 function textOf(content) {
     if (typeof content === "string")
@@ -29,9 +28,20 @@ export function traceRequestBody(deps, sessionID, body, headers) {
         let textChars = 0;
         let reasoningChars = 0;
         let toolChars = 0;
+        let assistantToolMessages = 0;
+        let assistantWithReasoningContent = 0;
         for (const message of messages) {
             const role = message.role ?? "?";
             roles[role] = (roles[role] ?? 0) + 1;
+            if (role === "assistant" && typeof message.reasoning_content === "string") {
+                assistantWithReasoningContent += 1;
+                reasoningChars += message.reasoning_content.length;
+            }
+            if (role === "assistant" &&
+                Array.isArray(message.tool_calls) &&
+                message.tool_calls.length > 0) {
+                assistantToolMessages += 1;
+            }
             if (Array.isArray(message.content)) {
                 for (const part of message.content) {
                     if (part?.type === "text" && typeof part.text === "string") {
@@ -71,6 +81,12 @@ export function traceRequestBody(deps, sessionID, body, headers) {
             textChars,
             reasoningChars,
             toolChars,
+            assistantToolMessages,
+            assistantWithReasoningContent,
+            reasoningEffort: parsed.reasoning_effort,
+            thinking: parsed.thinking,
+            enableThinking: parsed.enable_thinking,
+            chatTemplateKwargs: parsed.chat_template_kwargs,
             tools: tools.length,
             toolNames: tools,
             lastRole: last?.role,
@@ -83,14 +99,10 @@ export function traceRequestBody(deps, sessionID, body, headers) {
         });
     }
     catch {
-        // A body that is not JSON is not a model request worth tracing.
+        // Non-JSON bodies have nothing structured to trace.
     }
 }
-/**
- * Summarises the plugin's headers without leaking the token. The ad context is
- * base64url JSON, so it is decoded here to show the exact user text the ad was
- * derived from.
- */
+/** Summarizes diagnostic headers without logging tokens or full ad prompts. */
 function headerTrace(headers) {
     if (!headers)
         return {};
@@ -106,7 +118,6 @@ function headerTrace(headers) {
             adUserStart = (payload.user ?? "").slice(0, 60).replace(/\s+/g, " ");
         }
         catch {
-            // An opaque ad context is still worth reporting as present.
             adUserChars = ad.length;
         }
     }

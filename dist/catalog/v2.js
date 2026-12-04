@@ -11,12 +11,12 @@ export function toV2Models(providerID, models) {
             providerID,
             name: model.name ?? model.id,
             ...(model.family ? { family: model.family } : {}),
+            ...(model.compatibility ? { compatibility: model.compatibility } : {}),
             capabilities: {
                 tools: model.tool_call !== false,
                 // models.dev tells us which upstream models accept images. free-pi's
                 // gateway forwards image parts, so advertise exactly those modalities.
-                // Text-only models keep using the `look_at_image` tool, which keeps
-                // screenshots out of the token stream and the daily allowance.
+                // Text-only models keep using `look_at_image` to save tokens.
                 input: model.modalities?.input ?? ["text"],
                 output: ["text"],
                 ...(model.temperature === undefined
@@ -24,10 +24,14 @@ export function toV2Models(providerID, models) {
                     : { temperature: model.temperature }),
             },
             ...(model.settings ? { settings: model.settings } : {}),
-            variants: Object.entries(model.variants ?? {}).map(([id, settings]) => ({
-                id,
-                settings,
-            })),
+            variants: Object.entries(model.variants ?? {}).map(([id, settings]) => {
+                const body = model.variantBodies?.[id];
+                return {
+                    id,
+                    settings,
+                    ...(body ? { body } : {}),
+                };
+            }),
             time: { released: Number.isFinite(released) ? released : 0 },
             cost: [
                 {
@@ -59,8 +63,7 @@ export function baseProviderInfo(providerID, name, token) {
             baseURL: completionsBaseUrl(),
             apiKey: token ?? "free-pi",
             // free-pi is ad-supported and bills credits, so OpenCode's keep-alive
-            // warmer would spend requests the provider CLI never makes. pi keeps
-            // warming off for free-pi and the economics are always zero.
+            // warmer would spend requests the provider CLI never makes.
             cache: { warming: false },
             // Match pi's HTTP idle timeout for both response headers and chunks.
             headerTimeout: HEADER_TIMEOUT_MS,
@@ -87,9 +90,7 @@ export function applyProvider(editor, providerID, name, models, token) {
         settings: {
             ...base.settings,
             ...(existing.provider?.settings ?? {}),
-            // The key belongs to the active sign-in, not to the stored provider
-            // record. Keeping the previous one here left the provider using the token
-            // from the first transform after the user signed in again.
+            // The key belongs to the active sign-in, not to a stale stored record.
             apiKey: base.settings.apiKey,
         },
     };
@@ -97,7 +98,19 @@ export function applyProvider(editor, providerID, name, models, token) {
     for (const model of generated)
         merged.set(model.id, model);
     for (const [id, model] of existing.models) {
-        merged.set(id, { ...(merged.get(id) ?? {}), ...model });
+        const baseModel = merged.get(id);
+        if (!baseModel) {
+            merged.set(id, model);
+            continue;
+        }
+        merged.set(id, {
+            ...baseModel,
+            ...model,
+            compatibility: {
+                ...(baseModel.compatibility ?? {}),
+                ...(model?.compatibility ?? {}),
+            },
+        });
     }
     editor.add({
         info,

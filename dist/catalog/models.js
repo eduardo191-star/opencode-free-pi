@@ -1,6 +1,7 @@
 /** Turns the free-pi catalog and models.dev registry into model definitions. */
 import { CONTEXT_WINDOW, DEFAULT_REASONING_EFFORT, DEFAULT_THINKING_LEVELS, MAX_CONTEXT_WINDOW, MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS_CEILING, REASONING_EFFORTS, } from "../constants.js";
 import { learnedContextWindow } from "./live.js";
+import { modelCompatibility, resolveThinkingProfile, variantBodyForLevel, } from "./thinking.js";
 import { positiveNumber } from "../utils/numbers.js";
 import { cleanText } from "../utils/text.js";
 export function usableModels(catalog) {
@@ -277,6 +278,15 @@ function modelModalities(model, capability) {
         input.unshift("text");
     return { input, output: ["text"] };
 }
+export function modelVariantBodies(variants, profile) {
+    const bodies = {};
+    for (const level of Object.keys(variants)) {
+        const body = variantBodyForLevel(level, profile);
+        if (body)
+            bodies[level] = body;
+    }
+    return Object.keys(bodies).length > 0 ? bodies : undefined;
+}
 export function buildModels(models, candidates = [], options = {}) {
     const result = {};
     for (const model of models) {
@@ -313,6 +323,14 @@ export function buildModels(models, candidates = [], options = {}) {
         const variants = reasoning
             ? modelVariants(reasoningOptions, limitOutput)
             : {};
+        const thinkingProfile = resolveThinkingProfile(model.id, {
+            statsID: model.stats_id,
+            reasoning,
+        });
+        const variantBodies = reasoning
+            ? modelVariantBodies(variants, thinkingProfile)
+            : undefined;
+        const compatibility = modelCompatibility(thinkingProfile);
         const modalities = modelModalities(model, capability);
         const declaredOptions = reasoning
             ? effectiveReasoningOptions(reasoningOptions, variants)
@@ -329,6 +347,9 @@ export function buildModels(models, candidates = [], options = {}) {
                 ? { reasoning_options: declaredOptions }
                 : {}),
             variants,
+            ...(variantBodies ? { variantBodies } : {}),
+            compatibility,
+            thinkingProfile,
             ...(defaultEffort ? { settings: { reasoningEffort: defaultEffort } } : {}),
             enabled: model.unavailable !== true,
             temperature: model.temperature ?? capability?.temperature ?? true,

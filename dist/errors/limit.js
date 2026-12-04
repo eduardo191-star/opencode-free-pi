@@ -149,6 +149,28 @@ export async function rewriteContextOverflowResponse(response) {
         headers,
     });
 }
+export async function isConcurrentSessionResponse(response) {
+    if (response.status !== 429)
+        return false;
+    const body = await response
+        .clone()
+        .text()
+        .catch(() => "");
+    if (!body)
+        return false;
+    return limitInfo(body, response)?.code === "concurrent_session";
+}
+export function retryableConcurrentResponse(response) {
+    const headers = new Headers(response.headers);
+    if (!headers.has("retry-after") && !headers.has("retry-after-ms")) {
+        headers.set("retry-after", "1");
+    }
+    return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+    });
+}
 /**
  * Returns a replacement response when `response` is a 429 that represents a
  * long-lived limit. The replacement is a 400 with the same body but a friendly

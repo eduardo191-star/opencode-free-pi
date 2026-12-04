@@ -7,6 +7,7 @@ export function createRuntimeState() {
         cachedRegistryAt: 0,
         registryAttemptAt: 0,
         imageModels: new Set(),
+        thinkingProfiles: new Map(),
         lastErrorLogAt: 0,
         sessionClosePromises: new Map(),
         lastSessionResetAt: 0,
@@ -22,11 +23,14 @@ export function createRuntimeState() {
         finalizeTimers: new Map(),
         adTurns: new Map(),
         pendingAdTurns: new Map(),
+        pendingAgentOverlays: new Map(),
         adImpressions: new Map(),
         trackedModels: new Map(),
         lastModelBySession: new Map(),
         deniedModels: new Set(),
         toolStats: new Map(),
         subagentSessions: new Set(),
+        primarySessions: new Set(),
+        subagentLookups: new Map(),
     };
 }

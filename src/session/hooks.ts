@@ -15,12 +15,19 @@ import {
 } from "../constants.js";
 import { currentLiveLimits, noteRejectedPrompt } from "../catalog/live.js";
 import type { Deps } from "../deps.js";
-import { closeFreePiSession } from "../api/session.js";
+import { closeFreePiSession, resetFreePiSessions } from "../api/session.js";
 import {
+  isConcurrentSessionResponse,
+  retryableConcurrentResponse,
   rewriteContextOverflowResponse,
   rewriteLimitResponse,
 } from "../errors/limit.js";
 import { trimMap } from "../utils/async.js";
+import {
+  applyAgentSettingsToOptions,
+  resolveAgentRequest,
+  resolveSubagentSession,
+} from "./agent-config.js";
 import { watchFreePiNotice } from "./notices.js";
 import {
   noteSpuriousOverflow,
@@ -29,8 +36,13 @@ import {
   SPURIOUS_OVERFLOW_SHARE,
   spuriousOverflowResponse,
 } from "./overflow.js";
-import { rememberReplayBody, storedBody } from "./replay.js";
+import { storedBody } from "./replay.js";
 import { rememberFreePiSession, rememberTrackedModel } from "./track.js";
+import {
+  getAgentOverlay,
+  prepareWireRequest,
+  rememberAgentOverlay,
+} from "./wire-request.js";
 import {
   hydrateWireSessionID,
   markWireSessionDirty,
@@ -77,8 +89,9 @@ function rememberPending(deps: Deps, key: string, turn: AdTurn): void {
   deps.state.pendingAdTurns.set(key, turn);
 }
 
-/** Tracks the free-pi session and derives its ad turn for this request. */
+/** Tracks the free-pi session, applies agent thinking settings, and derives its ad turn. */
 async function applyGeneration(
+  ctx: Plugin.Context,
   deps: Deps,
   event: any,
   kind: RequestKind,
@@ -96,16 +109,30 @@ async function applyGeneration(
     );
   }
 
-  // Compaction is OpenCode's own: it decides when to summarize and what to
-  // keep, and the plugin does not measure, trim or rewrite the history. The
-  // only thing done here is rotating the wire session id for the request that
-  // follows, because the compaction request and the next turn overlap and the
-  // gateway holds one request slot per wire session.
+  // Compaction is OpenCode's own: the plugin only rotates the wire session id
+  // for the next request so overlapping compaction/turn requests do not collide.
   if (kind === "compaction") {
     markWireSessionDirty(deps, event.sessionID);
   }
 
   const agent = event.agent;
+  const [agentResolved] = await Promise.all([
+    resolveAgentRequest(ctx, agent).catch(() => ({})),
+    resolveSubagentSession(ctx, deps, event.sessionID).catch(() => false),
+  ]);
+  if ("settings" in agentResolved && agentResolved.settings) {
+    applyAgentSettingsToOptions(event, agentResolved.settings);
+  }
+  if ("overlay" in agentResolved && agentResolved.overlay) {
+    rememberAgentOverlay(
+      deps,
+      event.sessionID,
+      agent,
+      kind,
+      agentResolved.overlay,
+    );
+  }
+
   const turn = await resolveAdTurn(deps, {
     sessionID: event.sessionID,
     agent,
@@ -117,14 +144,27 @@ async function applyGeneration(
   }
 }
 
-/** Adds auth and per-turn ad headers to the outgoing model request. */
-async function applyModelRequest(deps: Deps, event: any): Promise<void> {
+/** Adds auth, agent headers, subagent flags, and per-turn ad headers. */
+async function applyModelRequest(
+  ctx: Plugin.Context,
+  deps: Deps,
+  event: any,
+): Promise<void> {
   const providerID = event.model?.providerID;
   if (!isFreePiProvider(providerID)) return;
   rememberFreePiSession(deps, event.sessionID);
 
   const agent = event.agent ?? (event.kind === "title" ? "title" : undefined);
   event.headers ??= {};
+  const agentOverlay = getAgentOverlay(
+    deps,
+    event.sessionID,
+    event.agent,
+    event.kind,
+  );
+  if (agentOverlay?.headers && !event.model?.variant) {
+    Object.assign(event.headers, agentOverlay.headers);
+  }
   // Reconnect to the provider session saved for this OpenCode session. A
   // previous turn that was aborted, interrupted or failed mid-stream may have
   // left its per-session request slot locked on the server. Rotating before the
@@ -139,16 +179,19 @@ async function applyModelRequest(deps: Deps, event: any): Promise<void> {
       "free-pi session ended mid-stream; continuing with a fresh session id",
       { sessionID: event.sessionID, from: previous, to: next },
     );
-  } else if (!deps.state.wireSessions.has(event.sessionID)) {
+  } else if (!deps.state.wireSessions.has(sessionIDOrEmpty(event))) {
     // First request in this process. A previous OpenCode run may have left the
     // session's slot locked, so start from a fresh id instead of reopening it.
     rotateWireSessionID(deps, event.sessionID);
   }
-  const token = await resolveToken(deps);
+  const [token, isChild] = await Promise.all([
+    resolveToken(deps),
+    resolveSubagentSession(ctx, deps, event.sessionID).catch(() => false),
+  ]);
   if (token) event.headers.authorization = `Bearer ${token}`;
   event.headers["x-session-id"] = wireSessionID(deps, event.sessionID);
   event.headers["x-client-version"] = deps.state.latestClientVersion;
-  if (deps.state.subagentSessions.has(event.sessionID)) {
+  if (isChild || deps.state.subagentSessions.has(event.sessionID)) {
     event.headers[SUBAGENT_HEADER] = "1";
   }
 
@@ -373,6 +416,20 @@ async function handleProviderResponse(
     event.response = watchFreePiNotice(deps, overflow);
     return;
   }
+  if (
+    event.sessionID &&
+    (await isConcurrentSessionResponse(response).catch(() => false))
+  ) {
+    markWireSessionDirty(deps, event.sessionID);
+    const outcome = await resetFreePiSessions(deps).catch(() => "failed");
+    if (outcome === "released") {
+      event.response = watchFreePiNotice(
+        deps,
+        retryableConcurrentResponse(response),
+      );
+      return;
+    }
+  }
   const rewritten = await rewriteLimitResponse(response).catch(
     () => undefined,
   );
@@ -382,13 +439,17 @@ async function handleProviderResponse(
   );
 }
 
+function sessionIDOrEmpty(event: any): string {
+  return typeof event?.sessionID === "string" ? event.sessionID : "";
+}
+
 export async function registerSessionHooks(
   ctx: Plugin.Context,
   deps: Deps,
 ): Promise<Registration[]> {
   const registrations: Registration[] = [];
   const generation = (kind: RequestKind) => (event: any) =>
-    applyGeneration(deps, event, kind);
+    applyGeneration(ctx, deps, event, kind);
 
   await hookForProviders(ctx, "context", generation("primary"), registrations);
   await hookForProviders(
@@ -430,13 +491,13 @@ export async function registerSessionHooks(
   await hookForProviders(
     ctx,
     "model.request",
-    (event: any) => applyModelRequest(deps, event),
+    (event: any) => applyModelRequest(ctx, deps, event),
     registrations,
   );
   await hookForProviders(
     ctx,
     "http.request",
-    (event: any) => rememberReplayBody(deps, event),
+    (event: any) => prepareWireRequest(deps, event),
     registrations,
   );
   await hookForProviders(
